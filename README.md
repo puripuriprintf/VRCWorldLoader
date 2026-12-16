@@ -2,6 +2,8 @@
 
 ローカルにある VRChat のワールドファイル（`.vrcw`）を一覧表示して、ワンクリックで VRChat で開くための Windows 向けアプリです。
 
+![アイコン表示（大）・ライト](docs/images/01_light_large.png)
+
 ## できること
 
 - 指定したフォルダー（サブフォルダー含む）の `.vrcw` を一覧表示
@@ -11,6 +13,23 @@
 - 起動モード（VR／デスクトップ）とプロファイル（0〜5）を選んで起動
 - 起動時の解像度・フルスクリーン・モニター・ウィンドウ位置の指定（起動直前にレジストリへ書き込み）
 - 起動引数の追加、テーマ（8種類）、UIの大きさ、表示言語（日本語・English・한국어）
+
+## スクリーンショット
+
+画像はすべて架空のワールドで撮ったものです。
+
+| | |
+|---|---|
+| ![アイコン表示（中）・ダーク・パープル](docs/images/02_dark_purple_medium.png) | ![アイコン表示（小）・ダーク・オーシャン](docs/images/03_dark_ocean_small.png) |
+| アイコン表示（中）・ダーク・パープル | アイコン表示（小）・ダーク・オーシャン |
+| ![一覧表示・ライト・ウォーム](docs/images/04_light_warm_list.png) | ![詳細表示・ダーク・マテリアルブルー](docs/images/05_dark_details.png) |
+| 一覧表示・ライト・ウォーム | 詳細表示・ダーク・マテリアルブルー |
+| ![設定（一般）](docs/images/06_settings_general.png) | ![設定（外観）・ダーク・フォレスト](docs/images/07_settings_appearance.png) |
+| 設定（一般）。右からパネルが出ます | 設定（外観）。テーマは8種類 |
+| ![英語表示と並び替えメニュー](docs/images/08_english_sort.png) | |
+| 英語表示（ライト・ミント）と並び替えメニュー | |
+
+画像は `python tools/make_screenshots.py` で作り直せます（撮影中はウィンドウの上に何も重ねないでください）。
 
 ## 必要なもの
 
@@ -55,6 +74,8 @@ python build.py
 | ファイル | 内容 |
 |---|---|
 | `VRCWorldLoader.py` | 起動用スクリプト |
+| `tools/make_screenshots.py` | README のスクリーンショットを作るスクリプト |
+| `docs/images/` | スクリーンショット |
 | `build.py` | 配布用のZIPとEXEを作るスクリプト |
 | `vrcwl/app.py` | メイン画面（全体の組み立てと各機能のつなぎ） |
 | `vrcwl/settings.py` | 設定の読み込み・保存 |

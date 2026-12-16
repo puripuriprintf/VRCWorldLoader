@@ -5,6 +5,7 @@
 
 import tkinter as tk
 
+from ..imaging import HAS_PIL
 from .graphics import round_polygon
 
 
@@ -14,7 +15,7 @@ class RoundButton(tk.Canvas):
     def __init__(self, parent, ui, text, command, fill, hover, fg, outer=None,
                  radius=None, size=11, padx=22, pady=11, circle=False,
                  follow_outer=False, width_text=None, bold=True, icon=None):
-        self._icon = icon  # "menu" = ハンバーガーメニュー（三本線）を描く
+        self._icon = icon  # "gear" = 歯車アイコンを描く（icons.py の形データ）
         outer = outer or parent.cget("bg")
         font = ui.font(size, bold)
         text = text or ""
@@ -51,14 +52,11 @@ class RoundButton(tk.Canvas):
         fill = self._hover_fill if self._hovering else self._fill
         self.delete("all")
         self._photo = self.ui.paint_round(self, w, h, r, fill, None, 0, self._outer)
-        if self._icon == "menu":
-            px = self.ui.px
-            half, gap, lw = px(9), px(6), max(2, px(2))
-            cx, cy = w // 2, h // 2
-            for dy in (-gap, 0, gap):
-                self.create_line(cx - half, cy + dy, cx + half, cy + dy, fill=self._fg,
-                                 width=lw, capstyle="round")
-            return
+        if self._icon:
+            self._icon_photo = self.ui.icon_photo(self._icon, self.ui.px(20), self._fg)
+            if self._icon_photo is not None:
+                self.create_image(w // 2, h // 2, image=self._icon_photo)
+                return
         self.create_text(w // 2, h // 2, text=self._text, fill=self._fg, font=self._font)
 
     def _on_configure(self, event):
@@ -268,19 +266,28 @@ class ToggleSwitch(tk.Canvas):
 
 
 class RoundSegment(tk.Canvas):
-    """切替ボタン群。1枚のキャンバスに、ピル型の外枠と選択中のピルを描く。"""
+    """切替ボタン群。1枚のキャンバスに、ピル型の外枠と選択中のピルを描く。
+    items は (値, 文字) か (値, 文字, アイコン名)。アイコンは文字の左に描く（Pillowが無ければ文字だけ）。"""
 
     def __init__(self, parent, ui, items, command, size=10, padx=16, pady=7, equal=False):
         outer = parent.cget("bg")
         font = ui.font(size, True)
         gap = ui.px(3)
-        h = font.metrics("linespace") + 2 * ui.px(pady)
-        widths = [font.measure(label) + 2 * ui.px(padx) for _value, label in items]
+        line = font.metrics("linespace")
+        h = line + 2 * ui.px(pady)
+        has_icon = HAS_PIL and any(len(item) > 2 and item[2] for item in items)
+        self._icon_size = int(line * 1.15) if has_icon else 0
+        self._icon_gap = ui.px(7) if has_icon else 0
+        items = [(item[0], item[1], item[2] if has_icon and len(item) > 2 else None)
+                 for item in items]
+        widths = [font.measure(label) + 2 * ui.px(padx)
+                  + (self._icon_size + self._icon_gap if icon else 0)
+                  for _value, label, icon in items]
         if equal:  # すべてのボタンを、いちばん広いものに合わせて同じ幅にする
             widths = [max(widths)] * len(widths)
         x, self._items = gap, []
-        for (value, label), w in zip(items, widths):
-            self._items.append((value, label, x, w))
+        for (value, label, icon), w in zip(items, widths):
+            self._items.append((value, label, icon, x, w))
             x += w + gap
         super().__init__(parent, width=x, height=h + 2 * gap, bg=outer,
                          highlightthickness=0, bd=0, cursor="hand2")
@@ -297,7 +304,7 @@ class RoundSegment(tk.Canvas):
         self._redraw()
 
     def _item_at(self, x):
-        for value, _label, ix, iw in self._items:
+        for value, _label, _icon, ix, iw in self._items:
             if ix <= x < ix + iw + self._gap:
                 return value
         return None
@@ -333,7 +340,7 @@ class RoundSegment(tk.Canvas):
         self._photos = []
         bg = self.ui.paint_round(self, total_w, total_h, total_h // 2, T["BTN"], None, 0, self._outer)
         self._photos.append(bg)
-        for value, label, ix, iw in self._items:
+        for value, label, icon, ix, iw in self._items:
             selected = value == self._current
             hover = value == self._hover and not selected
             if selected or hover:
@@ -346,5 +353,14 @@ class RoundSegment(tk.Canvas):
                     round_polygon(self, ix, self._gap, ix + iw, self._gap + self._h,
                                   self._h // 2, fill=fill, outline="")
             color = T["ACCENT_TEXT"] if selected else (T["TEXT"] if hover else T["MUTED"])
-            self.create_text(ix + iw // 2, self._gap + self._h // 2, text=label,
-                             fill=color, font=self._font)
+            cy = self._gap + self._h // 2
+            photo = self.ui.icon_photo(icon, self._icon_size, color) if icon else None
+            if photo is None:
+                self.create_text(ix + iw // 2, cy, text=label, fill=color, font=self._font)
+                continue
+            # アイコン＋文字のまとまりを、ボタンの中央にそろえる
+            left = ix + (iw - self._icon_size - self._icon_gap - self._font.measure(label)) // 2
+            self._photos.append(photo)
+            self.create_image(left, cy, anchor="w", image=photo)
+            self.create_text(left + self._icon_size + self._icon_gap, cy, text=label,
+                             anchor="w", fill=color, font=self._font)

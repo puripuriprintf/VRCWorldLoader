@@ -169,7 +169,8 @@ class VRChatWorldLoader:
             self._set_view_level, current=settings.view_level, size=10, padx=13, pady=7)
         self.view_buttons.pack(side="left", padx=(0, px(14)))
 
-        self.menu_button = ui.make_icon_button(ctl, "", self.settings_panel.toggle, icon="menu")
+        # 設定ボタン（歯車）。Pillowが無いときは文字の ⚙ を出す
+        self.menu_button = ui.make_icon_button(ctl, "⚙", self.settings_panel.toggle, icon="gear")
         self.menu_button.pack(side="left")
 
         self._tb_wide = None
@@ -191,7 +192,8 @@ class VRChatWorldLoader:
         tk.Label(self.bt_mode, text=self.t("launch_mode"), bg=T["PANEL"], fg=T["MUTED"],
                  font=ui.font(9, True)).pack(side="left", padx=(px(6), px(8)))
         self.mode_buttons = ui.make_segment(
-            self.bt_mode, [("vr", self.t("mode_vr")), ("desktop", self.t("mode_desktop"))],
+            self.bt_mode,
+            [("vr", self.t("mode_vr"), "vr"), ("desktop", self.t("mode_desktop"), "desktop")],
             self._set_mode, current=settings.mode, size=10, padx=16, pady=8, equal=True)
         self.mode_buttons.pack(side="left")
 

@@ -25,7 +25,19 @@ pip install -r requirements.txt
 python VRCWorldLoader.py
 ```
 
-初回は右上のメニュー（☰）から、ワールドファイルを探すフォルダーと `VRChat.exe` の場所を設定してください。
+初回は右上の設定ボタン（⚙）から、ワールドファイルを探すフォルダーと `VRChat.exe` の場所を設定してください。
+
+## 配布用ZIPの作り方
+
+```
+pip install pyinstaller
+python build.py
+```
+
+`dist\VRCWorldLoader-<バージョン>.zip` ができます。展開したフォルダーの中の `VRCWorldLoader.exe` を実行すれば、Python のないPCでも動きます（フォルダーごと必要です）。
+
+- バージョンは `vrcwl/constants.py` の `APP_VERSION` で変えられます（EXEのプロパティとZIPの名前に使われます）
+- ウイルス対策ソフトの誤検知を減らすため、1ファイル型のEXEや UPX 圧縮は使わず、バージョン情報を埋め込んでいます
 
 ## 設定の保存場所
 
@@ -36,6 +48,7 @@ python VRCWorldLoader.py
 | ファイル | 内容 |
 |---|---|
 | `VRCWorldLoader.py` | 起動用スクリプト |
+| `build.py` | 配布用ZIPを作るスクリプト |
 | `vrcwl/app.py` | メイン画面（全体の組み立てと各機能のつなぎ） |
 | `vrcwl/settings.py` | 設定の読み込み・保存 |
 | `vrcwl/paths.py` | 保存場所の決定 |

@@ -1,9 +1,12 @@
 """画面全体で共有する見た目の情報（テーマ・UIの大きさ・フォント・言語）と、部品を作る処理。"""
 
+import base64
+import io
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
+from .. import icons
 from ..constants import FONT, UI_SIZES
 from ..imaging import Image, ImageTk
 from ..themes import THEMES
@@ -25,6 +28,7 @@ class UiKit:
         self.scale = UI_SIZES[ui_size]
         self._fonts = {}
         self.shape_cache = {}
+        self._icon_masks = {}
 
     # ---- 言語 / テーマ / 大きさ -------------------------------------------
     def t(self, key, **kwargs):
@@ -90,6 +94,26 @@ class UiKit:
             self.shape_cache[key] = photo
         return photo
 
+    def icon_photo(self, name, size, color):
+        """形データ（icons.py の <NAME>_MASK_B64）を size 四方・color で塗ったアイコン画像。
+        周りは透明なので、どの背景の上にも重ねられる。Pillowが無ければ None。"""
+        if Image is None:
+            return None
+        key = ("icon", name, size, color)
+        photo = self.shape_cache.get(key)
+        if photo is None:
+            mask = self._icon_masks.get(name)
+            if mask is None:
+                data = base64.b64decode(getattr(icons, name.upper() + "_MASK_B64"))
+                with Image.open(io.BytesIO(data)) as src:
+                    mask = src.convert("L")
+                self._icon_masks[name] = mask
+            img = Image.new("RGBA", (size, size), color)
+            img.putalpha(mask.resize((size, size), Image.Resampling.LANCZOS))
+            photo = ImageTk.PhotoImage(img)
+            self.shape_cache[key] = photo
+        return photo
+
     def switch_photo(self, w, h, t, outer, frames):
         if Image is None:
             return None
@@ -145,7 +169,7 @@ class UiKit:
                            size=size, padx=padx, pady=pady, width_text=width_text)
 
     def make_icon_button(self, parent, text, command, icon=None):
-        """丸いアイコンボタン（ハンバーガーメニュー、✕ など）。"""
+        """丸いアイコンボタン（設定の歯車、✕ など）。icon を渡すと text の代わりに絵を描く。"""
         T = self.T
         return RoundButton(parent, self, text, command, T["BTN"], T["BTN_HOVER"], T["TEXT"],
                            size=10, padx=8, pady=8, circle=True, icon=icon)

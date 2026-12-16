@@ -1,6 +1,7 @@
 """アプリ全体で使う定数。"""
 
 APP_NAME = "VRC World Loader"
+APP_VERSION = "1.0.0"  # 配布するEXEのバージョン（build.py が埋め込む）
 DATA_FOLDER_NAME = "VRCWorldLoader"
 APP_USER_MODEL_ID = "VRCWorldLoader.App"
 

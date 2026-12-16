@@ -1,5 +1,7 @@
 # VRC World Loader
 
+**日本語** | [English](README.en.md)
+
 ローカルにある VRChat のワールドファイル（`.vrcw`）を一覧表示して、ワンクリックで VRChat で開くための Windows 向けアプリです。
 
 ![アイコン表示（大）・ライト](docs/images/01_light_large.png)
@@ -31,7 +33,16 @@
 
 画像は `python tools/make_screenshots.py` で作り直せます（撮影中はウィンドウの上に何も重ねないでください）。
 
-## 必要なもの
+## ダウンロード
+
+[Releases](https://github.com/puripuriprintf/VRCWorldLoader/releases) から最新版をダウンロードできます。Python のインストールは不要です。
+
+| ファイル | 使い方 |
+|---|---|
+| `VRCWorldLoader-<バージョン>.zip`（おすすめ） | 展開して、中の `VRCWorldLoader.exe` を実行します。フォルダーごと必要です。ウイルス対策ソフトに誤検知されにくい形式です |
+| `VRCWorldLoader-<バージョン>.exe` | 1ファイルだけで動きます。起動のたびに中身を展開するため、起動に数秒かかります |
+
+## 必要なもの（ソースから動かす場合）
 
 - Windows
 - Python 3.10 以降（tkinter を含むもの）
@@ -74,6 +85,7 @@ python build.py
 | ファイル | 内容 |
 |---|---|
 | `VRCWorldLoader.py` | 起動用スクリプト |
+| `README.en.md` | 英語版の README |
 | `tools/make_screenshots.py` | README のスクリーンショットを作るスクリプト |
 | `docs/images/` | スクリーンショット |
 | `build.py` | 配布用のZIPとEXEを作るスクリプト |

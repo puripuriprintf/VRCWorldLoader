@@ -27,17 +27,24 @@ python VRCWorldLoader.py
 
 初回は右上の設定ボタン（⚙）から、ワールドファイルを探すフォルダーと `VRChat.exe` の場所を設定してください。
 
-## 配布用ZIPの作り方
+## 配布用ファイルの作り方
 
 ```
-pip install pyinstaller
 python build.py
 ```
 
-`dist\VRCWorldLoader-<バージョン>.zip` ができます。展開したフォルダーの中の `VRCWorldLoader.exe` を実行すれば、Python のないPCでも動きます（フォルダーごと必要です）。
+`dist` フォルダーに次の2つができます。どちらも Python のないPCで動きます。
 
-- バージョンは `vrcwl/constants.py` の `APP_VERSION` で変えられます（EXEのプロパティとZIPの名前に使われます）
-- ウイルス対策ソフトの誤検知を減らすため、1ファイル型のEXEや UPX 圧縮は使わず、バージョン情報を埋め込んでいます
+| ファイル | 内容 |
+|---|---|
+| `VRCWorldLoader-<バージョン>.zip` | 展開したフォルダーの中の `VRCWorldLoader.exe` を実行します（フォルダーごと必要です）。ウイルス対策ソフトに誤検知されにくい、おすすめの形式です |
+| `VRCWorldLoader-<バージョン>.exe` | 1ファイルだけで動きます。手軽ですが、誤検知されやすく、起動も少し遅くなります |
+
+- 片方だけ作るときは `python build.py zip` または `python build.py exe`
+- バージョンは `vrcwl/constants.py` の `APP_VERSION` で変えられます（EXEのプロパティとファイル名に使われます）
+- 誤検知を減らすため、EXEの起動部分（PyInstaller の bootloader）を自分のPCでソースから作り直しています。初回だけ `build\venv` にビルド用の環境を作るので数分かかります。Visual Studio の「C++ によるデスクトップ開発」が必要です
+- コンパイラーが無いときは `pip install pyinstaller` のあと `python build.py --stock` で、作り直さずにビルドできます（誤検知されやすくなります）
+- ほかにも、UPX 圧縮は使わず、バージョン情報を埋め込んでいます
 
 ## 設定の保存場所
 
@@ -48,7 +55,7 @@ python build.py
 | ファイル | 内容 |
 |---|---|
 | `VRCWorldLoader.py` | 起動用スクリプト |
-| `build.py` | 配布用ZIPを作るスクリプト |
+| `build.py` | 配布用のZIPとEXEを作るスクリプト |
 | `vrcwl/app.py` | メイン画面（全体の組み立てと各機能のつなぎ） |
 | `vrcwl/settings.py` | 設定の読み込み・保存 |
 | `vrcwl/paths.py` | 保存場所の決定 |

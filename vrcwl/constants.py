@@ -4,7 +4,7 @@ APP_NAME = "VRC World Loader"
 DATA_FOLDER_NAME = "VRCWorldLoader"
 APP_USER_MODEL_ID = "VRCWorldLoader.App"
 
-DEFAULT_GAME_EXE = r"D:\SteamLibrary\steamapps\common\VRChat\VRChat.exe"
+DEFAULT_GAME_EXE = r"C:\Program Files (x86)\Steam\steamapps\common\VRChat\VRChat.exe"
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 VRC_SEARCH_API = "https://search.vrcwwt.com/api"
 VRC_SEARCH_HOME = "https://search.vrcwwt.com/"

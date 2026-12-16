@@ -1,0 +1,533 @@
+"""メイン画面：ツールバー・ワールド表示・下部バーを組み立て、各機能をつなぐ。"""
+
+import os
+import sys
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox
+
+from .constants import (APP_NAME, APP_USER_MODEL_ID, IMAGE_EXTENSIONS, SORT_KEYS,
+                        UI_SIZES, VIEW_LEVELS)
+from .i18n import Translator
+from .icons import ICON_B64
+from .imaging import Image
+from .library import WorldLibrary
+from .paths import DataPaths
+from .settings import AppSettings
+from .thumbnails import ThumbnailLookup, ThumbnailStore
+from .ui.graphics import is_inside
+from .ui.kit import UiKit
+from .ui.popup import PopupMenu
+from .ui.settings_panel import SettingsPanel
+from .ui.widgets import RoundCard
+from .ui.world_views import WorldGallery, WorldTable
+from .utils import fav_key, world_stem
+from .vrchat import VRChatLauncher, apply_resolution_to_registry, is_vrchat_running
+
+
+class VRChatWorldLoader:
+    """アプリ本体。設定・ワールド一覧・サムネイル・画面の各部品をまとめて動かす。"""
+
+    def __init__(self, root, paths=None):
+        self.root = root
+        self.root.title(APP_NAME)
+        self.root.minsize(900, 560)
+
+        self.paths = paths or DataPaths()
+        self.paths.migrate_legacy_files()
+        self.settings = AppSettings(self.paths.settings_path, self.paths.app_dir)
+        self.root.geometry(self.settings.window_size)
+
+        self.translator = Translator(self.settings.language)
+        self.ui = UiKit(root, self.translator, self.settings.theme, self.settings.ui_size)
+        self.library = WorldLibrary()
+        self.thumbnails = ThumbnailStore(self.paths.cache_dir)
+        self.thumb_lookup = ThumbnailLookup(self.thumbnails, lambda fn: self.root.after(0, fn))
+        self.launcher = VRChatLauncher()
+
+        self.settings_panel = SettingsPanel(self)
+        self.popup = PopupMenu(self.ui, root, on_closed=self.settings_panel.regrab)
+        self.gallery = WorldGallery(self)
+        self.table = WorldTable(self)
+
+        self.main = None
+        self.status = None
+        self.render_job = None
+        self._tb_wide = None
+        self._bt_wide = None
+        self.status_text = self.t("status_hint")
+
+        self._load_icons()
+        self._build_ui()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.save_settings()
+        self.scan_worlds()
+        if self.paths.fallback:
+            self._set_status(self.t("status_fallback"))
+
+    def t(self, key, **kwargs):
+        return self.translator.t(key, **kwargs)
+
+    # ---- アイコン -------------------------------------------------
+    def _load_icons(self):
+        self.icon_images = []
+        try:
+            for size in (256, 64, 32):
+                self.icon_images.append(tk.PhotoImage(data=ICON_B64[size]))
+            self.root.iconphoto(True, *self.icon_images)
+            self.logo_image = self.icon_images[2]
+        except tk.TclError:
+            self.logo_image = None
+
+    # ---- 設定の保存 / 終了 / ステータス -----------------------------
+    def save_settings(self):
+        """すべての設定を ドキュメント\\VRCWorldLoader に保存する。"""
+        error = self.settings.save()
+        if error is not None:
+            self._set_status(self.t("status_save_failed", err=error))
+
+    def _on_close(self):
+        self.settings_panel.run_commits()
+        try:
+            if self.root.state() == "normal":
+                self.settings.window_size = f"{self.root.winfo_width()}x{self.root.winfo_height()}"
+        except tk.TclError:
+            pass
+        self.save_settings()
+        self.root.destroy()
+
+    def _set_status(self, text):
+        self.status_text = text
+        if self.status is not None:
+            try:
+                self.status.config(text=text)
+            except tk.TclError:
+                pass
+
+    # ---- 画面の組み立て -------------------------------------------
+    def _build_ui(self):
+        """メイン画面を（再）構築。テーマ・言語・UIの大きさの切り替え時にも呼ばれる。"""
+        ui = self.ui
+        T, px = ui.T, ui.px
+        self.root.configure(bg=T["BG"])
+        ui.configure_styles()
+        self.popup.close()
+        if self.main is not None:
+            self.main.destroy()
+        self.main = tk.Frame(self.root, bg=T["BG"], padx=px(12), pady=px(10))
+        self.main.pack(fill="both", expand=True)
+
+        self._build_toolbar(self.main)
+
+        # ---- ワールド表示エリア（アイコン/一覧 と 詳細表示） ----
+        self.world_area = tk.Frame(self.main, bg=T["BG"])
+        self.world_area.pack(fill="both", expand=True)
+        self.gallery.build(self.world_area)
+        self.table.build(self.world_area)
+
+        # マウスホイール：通常=スクロール / Ctrl+ホイール=表示サイズ変更
+        self.root.bind_all("<MouseWheel>", self._on_mousewheel)
+        self.root.bind_all("<Control-MouseWheel>", self.on_ctrl_wheel)
+
+        self._build_bottom_bar(self.main)
+
+    def _build_toolbar(self, main):
+        """ツールバー（幅が足りなければ2段に折り返す）。"""
+        ui, settings = self.ui, self.settings
+        T, px = ui.T, ui.px
+        self.toolbar = tk.Frame(main, bg=T["BG"])
+        self.toolbar.pack(fill="x", pady=(0, px(8)))
+
+        self.tb_left = tk.Frame(self.toolbar, bg=T["BG"])
+        if self.logo_image is not None:
+            tk.Label(self.tb_left, image=self.logo_image, bg=T["BG"], bd=0).pack(
+                side="left", padx=(0, px(10)))
+        tk.Label(self.tb_left, text=APP_NAME, bg=T["BG"], fg=T["TEXT"],
+                 font=ui.font(15, True)).pack(side="left")
+        self.count_label = tk.Label(self.tb_left, text="", bg=T["BG"], fg=T["MUTED"],
+                                    font=ui.font(10, False))
+        self.count_label.pack(side="left", padx=(px(12), 0))
+
+        self.tb_controls = tk.Frame(self.toolbar, bg=T["BG"])
+        ctl = self.tb_controls
+        tk.Label(ctl, text=self.t("sort_by"), bg=T["BG"], fg=T["MUTED"],
+                 font=ui.font(9, True)).pack(side="left", padx=(0, px(8)))
+        measure = ui.font(10, True).measure
+        longest = max((self.t("sort_" + k) for k in SORT_KEYS), key=measure)
+        self.sort_button = ui.make_button(
+            ctl, self.t("sort_" + settings.sort_key) + "  ▾", self._choose_sort, kind="secondary",
+            size=10, padx=16, pady=8, width_text=longest + "  ▾")
+        self.sort_button.pack(side="left")
+        self.dir_button = ui.make_button(
+            ctl, "", self._toggle_sort_direction, kind="secondary", size=10, padx=14, pady=8,
+            width_text=max((self.t("asc"), self.t("desc")), key=measure))
+        self.dir_button.pack(side="left", padx=(px(8), px(14)))
+        self._refresh_dir_button()
+
+        self.view_buttons = ui.make_segment(
+            ctl, [(i, self.t("view_" + key)) for i, key in enumerate(VIEW_LEVELS)],
+            self._set_view_level, current=settings.view_level, size=10, padx=13, pady=7)
+        self.view_buttons.pack(side="left", padx=(0, px(14)))
+
+        self.menu_button = ui.make_icon_button(ctl, "", self.settings_panel.toggle, icon="menu")
+        self.menu_button.pack(side="left")
+
+        self._tb_wide = None
+        self.toolbar.bind("<Configure>", lambda e: self._layout_toolbar(e.width))
+        self.tb_left.pack(side="left")
+        self.tb_controls.pack(side="right")
+
+    def _build_bottom_bar(self, main):
+        """下部バー（角丸パネル：起動モード・プロファイル／ステータス）。"""
+        ui, settings = self.ui, self.settings
+        T, px = ui.T, ui.px
+        bottom = RoundCard(main, ui, fill=T["PANEL"], radius=18, pad=10, outer=T["BG"])
+        bottom.pack(fill="x", pady=(px(8), 0))
+        inner = bottom.inner
+
+        self.bottom_row = tk.Frame(inner, bg=T["PANEL"])
+        self.bottom_row.pack(fill="x")
+        self.bt_mode = tk.Frame(self.bottom_row, bg=T["PANEL"])
+        tk.Label(self.bt_mode, text=self.t("launch_mode"), bg=T["PANEL"], fg=T["MUTED"],
+                 font=ui.font(9, True)).pack(side="left", padx=(px(6), px(8)))
+        self.mode_buttons = ui.make_segment(
+            self.bt_mode, [("vr", self.t("mode_vr")), ("desktop", self.t("mode_desktop"))],
+            self._set_mode, current=settings.mode, size=10, padx=16, pady=8, equal=True)
+        self.mode_buttons.pack(side="left")
+
+        self.bt_prof = tk.Frame(self.bottom_row, bg=T["PANEL"])
+        tk.Label(self.bt_prof, text=self.t("profile"), bg=T["PANEL"], fg=T["MUTED"],
+                 font=ui.font(9, True)).pack(side="left", padx=(0, px(8)))
+        self.profile_buttons = ui.make_segment(
+            self.bt_prof, [(i, str(i)) for i in range(6)],
+            self._set_profile, current=settings.profile, size=10, padx=15, pady=8)
+        self.profile_buttons.pack(side="left")
+
+        self._bt_wide = None
+        self.bottom_row.bind("<Configure>", lambda e: self._layout_bottom(e.width))
+        self.bt_mode.pack(side="left")
+        self.bt_prof.pack(side="left", padx=(px(20), 0))
+
+        status_row = tk.Frame(inner, bg=T["PANEL"])
+        status_row.pack(fill="x", pady=(px(6), 0))
+        tk.Label(status_row, text=self.t("credit"), bg=T["PANEL"], fg=T["MUTED"],
+                 font=ui.font(8, False)).pack(side="right", padx=(px(12), px(6)))
+        self.status = tk.Label(status_row, text=self.status_text, bg=T["PANEL"],
+                               fg=T["ACCENT_2"], font=ui.font(9, False), anchor="w")
+        self.status.pack(side="left", fill="x", expand=True, padx=(px(6), 0))
+
+    def _layout_bottom(self, width):
+        need = self.bt_mode.winfo_reqwidth() + self.bt_prof.winfo_reqwidth() + self.ui.px(30)
+        wide = width >= need
+        if self._bt_wide == wide:
+            return
+        self._bt_wide = wide
+        self.bt_mode.pack_forget()
+        self.bt_prof.pack_forget()
+        if wide:
+            self.bt_mode.pack(side="left")
+            self.bt_prof.pack(side="left", padx=(self.ui.px(20), 0))
+        else:
+            self.bt_mode.pack(side="top", anchor="w")
+            self.bt_prof.pack(side="top", anchor="w", pady=(self.ui.px(8), 0))
+
+    def _layout_toolbar(self, width):
+        need = self.tb_left.winfo_reqwidth() + self.tb_controls.winfo_reqwidth() + self.ui.px(24)
+        wide = width >= need
+        if self._tb_wide == wide:
+            return
+        self._tb_wide = wide
+        self.tb_left.pack_forget()
+        self.tb_controls.pack_forget()
+        if wide:
+            self.tb_left.pack(side="left")
+            self.tb_controls.pack(side="right")
+        else:
+            self.tb_left.pack(side="top", anchor="w")
+            self.tb_controls.pack(side="top", anchor="e", pady=(self.ui.px(8), 0))
+
+    def _rebuild_ui(self):
+        """テーマ／言語の変更を画面全体へ即時反映する。"""
+        self._build_ui()
+        self._update_count()
+        self.render()
+        self.settings_panel.rebuild()
+
+    def _update_count(self):
+        if self.library.folder_missing:
+            self.count_label.config(text=self.t("folder_missing"))
+        else:
+            self.count_label.config(text=self.t("count", n=len(self.library.worlds)))
+
+    # ---- 起動モード / プロファイル / 表示 / 並び替え ---------------
+    def _set_mode(self, value):
+        self.settings.mode = value
+        self.mode_buttons.select(value)
+        self.save_settings()
+
+    def _set_profile(self, value):
+        self.settings.profile = value
+        self.profile_buttons.select(value)
+        self.save_settings()
+
+    def _set_view_level(self, level):
+        level = max(0, min(len(VIEW_LEVELS) - 1, level))
+        self.settings.view_level = level
+        self.view_buttons.select(level)
+        self.save_settings()
+        self.schedule_render(30)
+
+    def _refresh_dir_button(self):
+        self.dir_button.set_text(self.t("desc") if self.settings.sort_desc else self.t("asc"))
+
+    def _toggle_sort_direction(self):
+        self.settings.sort_desc = not self.settings.sort_desc
+        self._refresh_dir_button()
+        self.save_settings()
+        self.schedule_render(0)
+
+    def _choose_sort(self):
+        items = [{"label": self.t("sort_" + k), "checked": k == self.settings.sort_key,
+                  "command": (lambda key=k: self.apply_sort(key))} for k in SORT_KEYS]
+        self.popup.open(items, anchor=self.sort_button,
+                        min_width=self.sort_button.winfo_width())
+
+    def apply_sort(self, key, toggle_same=False):
+        settings = self.settings
+        if key == settings.sort_key:
+            if toggle_same:
+                settings.sort_desc = not settings.sort_desc
+        else:
+            settings.sort_key = key
+            settings.sort_desc = key != "name"  # 名前=昇順、日付/サイズ等=新しい/大きい順
+        self.sort_button.set_text(self.t("sort_" + settings.sort_key) + "  ▾")
+        self._refresh_dir_button()
+        self.save_settings()
+        self.schedule_render(0)
+
+    # ---- お気に入り ------------------------------------------------
+    def is_favorite(self, path):
+        return fav_key(path) in self.settings.favorites
+
+    def toggle_favorite(self, path):
+        key = fav_key(path)
+        if key in self.settings.favorites:
+            self.settings.favorites.discard(key)
+        else:
+            self.settings.favorites.add(key)
+        self.save_settings()
+        self.schedule_render(0)
+
+    # ---- テーマ / UIの大きさ / 言語（設定パネルから） ----------------
+    def set_theme(self, theme_id):
+        if theme_id == self.settings.theme:
+            return
+        self.settings_panel.run_commits()
+        self.settings.theme = theme_id
+        self.ui.set_theme(theme_id)
+        self.gallery.images.clear()
+        self.save_settings()
+        self.root.after(10, self._rebuild_ui)
+
+    def set_ui_size(self, size_key):
+        if size_key == self.settings.ui_size or size_key not in UI_SIZES:
+            return
+        self.settings_panel.run_commits()
+        self.settings.ui_size = size_key
+        self.ui.set_ui_size(size_key)
+        self.save_settings()
+        self.root.after(10, self._rebuild_ui)
+
+    def set_language(self, lang):
+        if lang == self.settings.language:
+            return
+        self.settings_panel.run_commits()
+        self.settings.language = lang
+        self.translator.lang = lang
+        self.status_text = self.t("status_hint")
+        self.save_settings()
+        self.root.after(10, self._rebuild_ui)
+
+    # ---- スクロール / ズーム --------------------------------------
+    def _pointer_in_world_area(self, event):
+        try:
+            widget = self.root.winfo_containing(event.x_root, event.y_root)
+        except KeyError:
+            return False
+        if widget is None:
+            return False
+        return is_inside(widget, self.world_area)
+
+    def _on_mousewheel(self, event):
+        if self.popup.is_open:
+            return
+        if self.settings_panel.is_open:
+            # 設定パネルを開いている間は、パネルの上でだけスクロールする
+            self.settings_panel.on_mousewheel(event)
+            return
+        if VIEW_LEVELS[self.settings.view_level] == "details":
+            return  # Treeview標準のスクロールに任せる
+        if self._pointer_in_world_area(event):
+            self.gallery.scroll(event)
+
+    def on_ctrl_wheel(self, event):
+        if not self._pointer_in_world_area(event):
+            return None
+        step = -1 if event.delta > 0 else 1  # 上スクロール=拡大 / 下スクロール=縮小
+        new_level = max(0, min(len(VIEW_LEVELS) - 1, self.settings.view_level + step))
+        if new_level != self.settings.view_level:
+            self._set_view_level(new_level)
+        return "break"
+
+    # ---- ワールドの検索と表示 ---------------------------------------
+    def scan_worlds(self):
+        folder = self.settings.search_dir.strip()
+        self.save_settings()
+        self.gallery.images.clear()
+        if not self.library.scan(folder):
+            self._update_count()
+            self.render()
+            return
+        self._update_count()
+        self.render()
+        self._set_status(self.t("status_hint"))
+        self.thumb_lookup.start(
+            self.library.worlds,
+            on_start=lambda n: self._set_status(self.t("status_api_searching", n=n)),
+            on_found=lambda: self.schedule_render(200),
+            on_finish=lambda found: self._set_status(self.t("status_api_done", found=found)))
+
+    def schedule_render(self, delay=0):
+        if self.render_job is not None:
+            try:
+                self.root.after_cancel(self.render_job)
+            except ValueError:
+                pass
+        self.render_job = self.root.after(delay, self.render)
+
+    def _show_view(self, details):
+        if details:
+            self.gallery.wrap.pack_forget()
+            self.table.wrap.pack(fill="both", expand=True)
+        else:
+            self.table.wrap.pack_forget()
+            self.gallery.wrap.pack(fill="both", expand=True)
+
+    def render(self):
+        """今の並び順・表示の大きさで、ワールドを並べ直す。"""
+        self.render_job = None
+        settings = self.settings
+        level_key = VIEW_LEVELS[settings.view_level]
+        items = self.library.sorted(settings.sort_key, settings.sort_desc,
+                                    settings.favorites, settings.last_launched)
+
+        # 詳細表示（Pillow不要）
+        if items and level_key == "details":
+            self._show_view(details=True)
+            self.table.render(items)
+            return
+
+        self._show_view(details=False)
+        self.gallery.render(items, level_key)
+
+    # ---- 右クリックメニュー / サムネイルの設定 ------------------------
+    def show_context_menu(self, event, world_path):
+        is_fav = self.is_favorite(world_path)
+        has_custom = self.thumbnails.has_custom(world_path)
+        items = [
+            {"label": self.t("ctx_launch"),
+             "command": lambda: self.launch_world(world_path)},
+            {"label": self.t("ctx_fav_remove" if is_fav else "ctx_fav_add"),
+             "command": lambda: self.toggle_favorite(world_path)},
+            {"sep": True, "label": ""},
+            {"label": self.t("ctx_thumb_set"),
+             "command": lambda: self.set_custom_thumbnail(world_path)},
+            {"label": self.t("ctx_thumb_reset"), "enabled": has_custom,
+             "command": lambda: self.reset_custom_thumbnail(world_path)},
+        ]
+        self.popup.open(items, at=(event.x_root, event.y_root), min_width=self.ui.px(240))
+
+    def set_custom_thumbnail(self, world_path):
+        if Image is None:
+            messagebox.showinfo(APP_NAME, self.t("info_pillow"), parent=self.root)
+            return
+        patterns = " ".join("*" + ext for ext in IMAGE_EXTENSIONS)
+        file_path = filedialog.askopenfilename(
+            parent=self.root, title=self.t("dlg_select_image"),
+            filetypes=[(self.t("filetype_images"), patterns), (self.t("filetype_all"), "*.*")])
+        if not file_path:
+            return
+        try:
+            self.thumbnails.save_custom(world_path, file_path)
+        except Exception as exc:
+            messagebox.showerror(self.t("err_image_title"),
+                                 self.t("err_image_msg", err=exc), parent=self.root)
+            return
+        self.gallery.images.clear()
+        self._set_status(self.t("status_thumb_set", name=world_stem(world_path)))
+        self.schedule_render(0)
+
+    def reset_custom_thumbnail(self, world_path):
+        self.thumbnails.remove_custom(world_path)
+        self.gallery.images.clear()
+        self._set_status(self.t("status_thumb_reset", name=world_stem(world_path)))
+        self.schedule_render(0)
+
+    # ---- 起動 -------------------------------------------------------
+    def launch_world(self, world_path):
+        settings = self.settings
+        exe = settings.game_exe.strip().strip('"')
+        if not os.path.isfile(exe):
+            messagebox.showerror(self.t("err_exe_title"), self.t("err_exe_msg"), parent=self.root)
+            return
+
+        profile = settings.profile
+        mode_key = settings.mode
+        args = self.launcher.build_args(exe, world_path, profile, mode_key, settings.launch_args)
+
+        # 解像度：起動の直前に、現在の起動モード（VR/デスクトップ）用の設定をレジストリへ書き込む
+        res_suffix, res_note = self._apply_resolution(mode_key)
+
+        try:
+            self.launcher.start(args)
+        except OSError as exc:
+            messagebox.showerror(self.t("err_launch_title"), str(exc), parent=self.root)
+            return
+
+        settings.last_launched[fav_key(world_path)] = time.time()
+        self.save_settings()
+        mode_text = self.t("mode_desktop_short" if mode_key == "desktop" else "mode_vr_short")
+        status = self.t("status_launched", name=os.path.basename(world_path),
+                        profile=profile, mode=mode_text + res_suffix)
+        if res_note:
+            status += "  " + res_note
+        self._set_status(status)
+        if settings.sort_key == "launched":
+            self.schedule_render(0)
+
+    def _apply_resolution(self, mode_key):
+        """戻り値: (ステータスに付ける解像度表記, 注意メッセージ)"""
+        cfg = self.settings.resolution.get(mode_key)
+        if not cfg or not cfg["enabled"]:
+            return "", ""
+        if is_vrchat_running():
+            return "", self.t("res_skipped_running")
+        ok, err = apply_resolution_to_registry(cfg)
+        if not ok:
+            return "", self.t("res_write_failed", err=err)
+        if cfg["width"] > 0 and cfg["height"] > 0:
+            return f" / {cfg['width']}x{cfg['height']}", ""
+        return "", ""
+
+
+def main():
+    # タスクバーにPythonではなく本アプリのアイコンを表示する（Windows）
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+        except Exception:
+            pass
+    root = tk.Tk()
+    VRChatWorldLoader(root)
+    root.mainloop()

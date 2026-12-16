@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# PyInstaller の出力
+build/
+dist/
+
+# 旧バージョンがアプリの場所に保存していた設定・キャッシュ（個人のデータ）
+VRCWorldLoader_settings.json
+VRCWorldLoader_settings.json.tmp
+thumbnail_cache/
+
+# エディター・OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

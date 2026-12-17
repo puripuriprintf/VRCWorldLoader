@@ -8,7 +8,7 @@ from ..constants import ICON_CONFIG
 from ..imaging import Image, ImageDraw, ImageFont, ImageTk
 from ..utils import ellipsize, fav_key, fmt_size, fmt_time, world_stem
 from .graphics import iter_widgets
-from .widgets import RoundButton, RoundCard
+from .widgets import EllipsisLabel, RoundButton, RoundCard
 
 
 class ThumbnailImages:
@@ -205,6 +205,14 @@ class WorldGallery:
                            bg or T["BTN"], T["BTN_HOVER"], T["GOLD"] if fav else T["MUTED"],
                            size=size, padx=padx, pady=pady, circle=True, follow_outer=follow)
 
+    def _memo_label(self, parent, path, font, anchor):
+        """メモを1行で表示するラベル。入りきらないときはマウスを乗せると全文を出す。"""
+        T = self.ui.T
+        label = EllipsisLabel(parent, self.app.get_memo(path), font, bg=T["CARD"], fg=T["MUTED"],
+                              anchor=anchor, cursor="hand2", bd=0, pady=0)
+        self.app.tooltip.attach(label, lambda: label.full_text if label.truncated else "")
+        return label
+
     def _bind_card(self, card, path, launch_widgets):
         """ダブルクリックで起動・ホバーで色替え・右クリックでメニュー。"""
         app = self.app
@@ -237,6 +245,11 @@ class WorldGallery:
         th = max(1, int(round(tw * nom_th / nom_tw)))
         name_font = ui.font(cfg["font"], True)
         max_chars = max(8, int(tw / (cfg["font"] * ui.scale * 1.25))) * cfg["lines"]
+        # メモの行は、どれかのワールドにメモがあるときだけ作る（全カードの高さをそろえるため全員に）
+        show_memo = any(app.get_memo(path) for path in items)
+        memo_font = ui.font(max(7, cfg["font"] - 1), False)
+        block_h = (name_font.metrics("linespace") * cfg["lines"]
+                   + memo_font.metrics("linespace") + ui.px(2) + ui.px(2))
 
         for index, path in enumerate(items):
             row, col = divmod(index, columns)
@@ -249,10 +262,26 @@ class WorldGallery:
             image_label = tk.Label(inner, image=photo, bg=T["CARD"], cursor="hand2", bd=0)
             image_label.pack()
 
-            name_label = tk.Label(inner, text=ellipsize(world_stem(path), max_chars),
-                                  bg=T["CARD"], fg=T["TEXT"], wraplength=tw, justify="center",
-                                  height=cfg["lines"], font=name_font, cursor="hand2")
-            name_label.pack(fill="x", pady=(ui.px(6), ui.px(5)))
+            name_text = ellipsize(world_stem(path), max_chars)
+            if not show_memo:
+                name_label = tk.Label(inner, text=name_text, bg=T["CARD"], fg=T["TEXT"],
+                                      wraplength=tw, justify="center", height=cfg["lines"],
+                                      font=name_font, cursor="hand2")
+                name_label.pack(fill="x", pady=(ui.px(6), ui.px(5)))
+                launch_widgets = [card, inner, image_label, name_label]
+            else:
+                # 名前（最大 lines 行）とメモ（1行）を、高さを固定した枠に上から詰めて並べる。
+                # メモは名前のすぐ下に付き、名前が1行でも2行でもカードの高さは変わらない
+                block = tk.Frame(inner, bg=T["CARD"], height=block_h, cursor="hand2")
+                block.pack(fill="x", pady=(ui.px(6), ui.px(5)))
+                block.pack_propagate(False)
+                name_label = tk.Label(block, text=name_text, bg=T["CARD"], fg=T["TEXT"],
+                                      wraplength=tw, justify="center", font=name_font,
+                                      cursor="hand2", bd=0, pady=0)
+                name_label.pack(fill="x")
+                memo_label = self._memo_label(block, path, memo_font, anchor="center")
+                memo_label.pack(fill="x", pady=(ui.px(2), 0))
+                launch_widgets = [card, inner, image_label, block, name_label, memo_label]
 
             btn_row = tk.Frame(inner, bg=T["CARD"])
             btn_row.pack(fill="x")
@@ -263,7 +292,7 @@ class WorldGallery:
             fav_btn = self._fav_button(btn_row, path, cfg["btn"] + 2, padx=8, pady=cfg["bpad"])
             fav_btn.pack(side="left", padx=(ui.px(6), 0))
 
-            self._bind_card(card, path, (card, inner, image_label, name_label))
+            self._bind_card(card, path, launch_widgets)
 
         # 端数のぶんは、列の間に均等に配る（右だけに余白が残らない）
         for col in range(columns):
@@ -274,6 +303,8 @@ class WorldGallery:
         T = ui.T
         tw, th = 48, 27
         columns = max(1, avail // ui.px(330))
+        show_memo = any(app.get_memo(path) for path in items)
+        memo_font = ui.font(8, False)
         for index, path in enumerate(items):
             row, col = divmod(index, columns)
             card = RoundCard(self.frame, ui, fill=T["CARD"], outline=T["BORDER"],
@@ -291,9 +322,16 @@ class WorldGallery:
             name_label = tk.Label(inner, text=ellipsize(world_stem(path), 26), bg=T["CARD"],
                                   fg=T["TEXT"], font=ui.font(9, False), anchor="w",
                                   cursor="hand2")
-            name_label.pack(side="left", fill="x", expand=True, padx=(ui.px(8), ui.px(4)))
+            launch_widgets = [card, inner, image_label, name_label]
+            if show_memo:  # 名前の右に、残りの幅でメモを1行
+                name_label.pack(side="left", padx=(ui.px(8), ui.px(4)))
+                memo_label = self._memo_label(inner, path, memo_font, anchor="w")
+                memo_label.pack(side="left", fill="x", expand=True, padx=(ui.px(4), ui.px(4)))
+                launch_widgets.append(memo_label)
+            else:
+                name_label.pack(side="left", fill="x", expand=True, padx=(ui.px(8), ui.px(4)))
 
-            self._bind_card(card, path, (card, inner, image_label, name_label))
+            self._bind_card(card, path, launch_widgets)
 
         for col in range(columns):
             self.frame.grid_columnconfigure(col, weight=1, uniform="listcol")
@@ -318,6 +356,7 @@ class WorldTable:
             # (列ID, 見出しキー, ソートキー, 幅, 配置)
             ("fav", "col_fav", None, px(46), "center"),
             ("name", "col_name", "name", px(240), "w"),
+            ("memo", "col_memo", None, px(200), "w"),
             ("folder", "col_folder", None, px(240), "w"),
             ("added", "col_added", "added", px(140), "w"),
             ("modified", "col_modified", "modified", px(140), "w"),
@@ -329,7 +368,7 @@ class WorldTable:
             show="headings", selectmode="browse")
         for col, _label, _key, width, anchor in self.columns:
             self.tree.column(col, width=width, anchor=anchor,
-                             stretch=(col in ("name", "folder")), minwidth=px(40))
+                             stretch=(col in ("name", "memo", "folder")), minwidth=px(40))
         tree_scroll = ttk.Scrollbar(self.wrap, orient="vertical",
                                     command=self.tree.yview,
                                     style="Dark.Vertical.TScrollbar")
@@ -345,15 +384,32 @@ class WorldTable:
         self.tree.bind("<Return>", self._on_return)
         self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Control-MouseWheel>", app.on_ctrl_wheel)
+        app.tooltip.attach_cells(self.tree, self._memo_at)
         self.update_headings()
 
     def _fit_columns(self, event):
-        """名前とフォルダーの列を、画面の幅に合わせて自動で調整する。"""
+        """名前・メモ・フォルダーの列を、画面の幅に合わせて自動で調整する。"""
         fixed = sum(self.tree.column(c, "width") for c in
                     ("fav", "added", "modified", "size", "launched"))
         rest = max(self.ui.px(300), event.width - fixed - self.ui.px(8))
-        self.tree.column("name", width=int(rest * 0.45))
-        self.tree.column("folder", width=int(rest * 0.55))
+        self.tree.column("name", width=int(rest * 0.32))
+        self.tree.column("memo", width=int(rest * 0.30))
+        self.tree.column("folder", width=int(rest * 0.38))
+
+    def _memo_at(self, event):
+        """マウスの下がメモの列で、メモが列に入りきらないなら (セル, 全文) を返す。"""
+        if (self.tree.identify_region(event.x, event.y) != "cell"
+                or self.tree.identify_column(event.x) != "#3"):
+            return None, ""
+        iid = self.tree.identify_row(event.y)
+        memo = self.app.get_memo(self._paths[iid]) if iid in self._paths else ""
+        if not memo:
+            return None, ""
+        one_line = " ".join(memo.split())
+        room = self.tree.column("memo", "width") - self.ui.px(12)
+        if "\n" not in memo.strip() and self.ui.font(10, False).measure(one_line) <= room:
+            return None, ""
+        return iid, memo
 
     def update_headings(self):
         settings = self.app.settings
@@ -380,6 +436,7 @@ class WorldTable:
             values = (
                 "★" if is_fav else "☆",
                 world_stem(path),
+                " ".join(app.get_memo(path).split()),
                 os.path.dirname(path),
                 fmt_time(ctime),
                 fmt_time(mtime),

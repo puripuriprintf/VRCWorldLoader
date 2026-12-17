@@ -17,8 +17,10 @@ from .settings import AppSettings
 from .thumbnails import ThumbnailLookup, ThumbnailStore
 from .ui.graphics import is_inside
 from .ui.kit import UiKit
+from .ui.memo_dialog import MemoDialog
 from .ui.popup import PopupMenu
 from .ui.settings_panel import SettingsPanel
+from .ui.tooltip import Tooltip
 from .ui.widgets import RoundCard
 from .ui.world_views import WorldGallery, WorldTable
 from .utils import fav_key, world_stem
@@ -47,6 +49,7 @@ class VRChatWorldLoader:
 
         self.settings_panel = SettingsPanel(self)
         self.popup = PopupMenu(self.ui, root, on_closed=self.settings_panel.regrab)
+        self.tooltip = Tooltip(self.ui, root)
         self.gallery = WorldGallery(self)
         self.table = WorldTable(self)
 
@@ -320,6 +323,28 @@ class VRChatWorldLoader:
         self.save_settings()
         self.schedule_render(0)
 
+    # ---- メモ ------------------------------------------------------
+    def get_memo(self, path):
+        return self.settings.memos.get(fav_key(path), "")
+
+    def edit_memo(self, path):
+        MemoDialog(self.ui, self.root, world_stem(path), self.get_memo(path),
+                   lambda text, p=path: self.set_memo(p, text))
+
+    def set_memo(self, path, text):
+        """メモを保存する。空なら削除。"""
+        key, text = fav_key(path), (text or "").strip()
+        if text == self.settings.memos.get(key, ""):
+            return
+        if text:
+            self.settings.memos[key] = text
+            self._set_status(self.t("status_memo_set", name=world_stem(path)))
+        else:
+            self.settings.memos.pop(key, None)
+            self._set_status(self.t("status_memo_removed", name=world_stem(path)))
+        self.save_settings()
+        self.schedule_render(0)
+
     # ---- テーマ / UIの大きさ / 言語（設定パネルから） ----------------
     def set_theme(self, theme_id):
         if theme_id == self.settings.theme:
@@ -361,6 +386,7 @@ class VRChatWorldLoader:
         return is_inside(widget, self.world_area)
 
     def _on_mousewheel(self, event):
+        self.tooltip.hide()
         if self.popup.is_open:
             return
         if self.settings_panel.is_open:
@@ -434,13 +460,18 @@ class VRChatWorldLoader:
 
     # ---- 右クリックメニュー / サムネイルの設定 ------------------------
     def show_context_menu(self, event, world_path):
+        self.tooltip.hide()
         is_fav = self.is_favorite(world_path)
         has_custom = self.thumbnails.has_custom(world_path)
+        has_memo = bool(self.get_memo(world_path))
         items = [
             {"label": self.t("ctx_launch"),
              "command": lambda: self.launch_world(world_path)},
             {"label": self.t("ctx_fav_remove" if is_fav else "ctx_fav_add"),
              "command": lambda: self.toggle_favorite(world_path)},
+            {"sep": True, "label": ""},
+            {"label": self.t("ctx_memo_edit" if has_memo else "ctx_memo_add"),
+             "command": lambda: self.edit_memo(world_path)},
             {"sep": True, "label": ""},
             {"label": self.t("ctx_thumb_set"),
              "command": lambda: self.set_custom_thumbnail(world_path)},

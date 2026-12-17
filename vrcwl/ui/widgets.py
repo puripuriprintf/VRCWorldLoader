@@ -364,3 +364,45 @@ class RoundSegment(tk.Canvas):
             self.create_image(left, cy, anchor="w", image=photo)
             self.create_text(left + self._icon_size + self._icon_gap, cy, text=label,
                              anchor="w", fill=color, font=self._font)
+
+
+def fit_text(font, text, width):
+    """text が width ピクセルに収まらなければ、末尾を「…」にして収まる長さまで縮める。"""
+    if width <= 0:
+        return ""
+    if font.measure(text) <= width:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:  # 「…」を付けて収まる、いちばん長い文字数を探す
+        mid = (lo + hi + 1) // 2
+        if font.measure(text[:mid].rstrip() + "…") <= width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo].rstrip() + "…"
+
+
+class EllipsisLabel(tk.Label):
+    """1行のラベル。幅に入りきらない文字は「…」で省略し、文字の長さで広がらない。
+
+    改行は空白にして1行にまとめる。full_text に元の文字、truncated に省略したかどうか。
+    """
+
+    def __init__(self, parent, text, font, **kw):
+        super().__init__(parent, text="", font=font, width=1, **kw)  # width=1: 長い文字でも広がらない
+        self._font = font
+        self.full_text = text or ""
+        self._one_line = " ".join(self.full_text.split())
+        self.truncated = False
+        self._fitted_w = None
+        self.bind("<Configure>", self._fit, add="+")
+
+    def _fit(self, _event=None):
+        pad = 2 * (int(self.cget("padx")) + int(self.cget("bd")) + int(self.cget("highlightthickness")))
+        width = self.winfo_width() - pad
+        if width == self._fitted_w:
+            return
+        self._fitted_w = width
+        shown = fit_text(self._font, self._one_line, width)
+        self.truncated = shown != self._one_line or "\n" in self.full_text.strip()
+        self.configure(text=shown)

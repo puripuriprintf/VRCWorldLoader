@@ -81,6 +81,11 @@ class AppSettings:
             {k: v for k, v in launched.items() if isinstance(k, str) and isinstance(v, (int, float))}
             if isinstance(launched, dict) else {}
         )
+        memos = st.get("memos")  # ワールドごとのメモ（キーはお気に入りと同じ正規化したパス）
+        self.memos = (
+            {k: v for k, v in memos.items() if isinstance(k, str) and isinstance(v, str) and v.strip()}
+            if isinstance(memos, dict) else {}
+        )
         res_saved = st.get("resolution") if isinstance(st.get("resolution"), dict) else {}
         self.resolution = {m: sanitize_res_config(res_saved.get(m)) for m in RES_MODES}
 
@@ -106,6 +111,7 @@ class AppSettings:
             "ui_size": self.ui_size,
             "favorites": sorted(self.favorites),
             "last_launched": self.last_launched,
+            "memos": self.memos,
             "launch_args": self.launch_args.strip(),
             "resolution": self.resolution,
             "window_size": self.window_size,

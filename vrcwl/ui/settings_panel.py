@@ -258,11 +258,6 @@ class SettingsPanel:
          "resolution": self._tab_resolution,
          "appearance": self._tab_appearance}[self.tab](body)
 
-        footer = tk.Frame(body, bg=T["BG"])
-        footer.pack(fill="x", pady=(px(16), 0))
-        ui.make_button(footer, ui.t("close"), self.close, kind="primary",
-                       size=11, padx=36, pady=11).pack(side="right")
-
         # まだ画面に出していない状態で大きさを確定させる（表示中の古い中身はそのまま）
         win.update_idletasks()
         req_w, req_h = body.winfo_reqwidth(), body.winfo_reqheight()

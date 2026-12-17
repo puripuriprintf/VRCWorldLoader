@@ -20,6 +20,11 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "docs", "images")
+# 画像の組: 名前 → (保存先, 言語)。言語が None なら SHOTS の言語のまま撮る
+SETS = {
+    "ja": (OUT, None),                        # README.md 用
+    "en": (os.path.join(OUT, "en"), "en"),    # README.en.md 用（すべて英語表示）
+}
 sys.path.insert(0, ROOT)
 
 # 名前, サブフォルダー, 大きさ(MB), 何日前に追加, 何日前に更新, お気に入り, 何日前に起動（None は未起動）
@@ -157,8 +162,10 @@ def prepare(drive):
     return worlds_dir, exe, favorites, launched
 
 
-def shoot(tmp, name, theme, lang, view, action):
+def shoot(tmp, set_name, name, theme, lang, view, action):
     """1枚撮る（別プロセスから呼ばれる）。"""
+    out_dir, set_lang = SETS[set_name]
+    lang = set_lang or lang
     import tkinter as tk
     from PIL import ImageGrab
     from vrcwl import thumbnails
@@ -167,7 +174,7 @@ def shoot(tmp, name, theme, lang, view, action):
 
     with open(os.path.join(tmp, "worlds.json"), encoding="utf-8") as f:
         info = json.load(f)
-    data_dir = os.path.join(tmp, "data-" + name)
+    data_dir = os.path.join(tmp, f"data-{set_name}-{name}")
     os.makedirs(data_dir)
     with open(os.path.join(data_dir, "VRCWorldLoader_settings.json"), "w", encoding="utf-8") as f:
         json.dump({"search_dir": info["worlds_dir"], "game_exe": info["exe"],
@@ -195,7 +202,7 @@ def shoot(tmp, name, theme, lang, view, action):
         x, y = root.winfo_rootx(), root.winfo_rooty()
         w, h = root.winfo_width(), root.winfo_height()
         ImageGrab.grab((x, y, x + w, y + h), all_screens=True).save(
-            os.path.join(OUT, name + ".png"), optimize=True)
+            os.path.join(out_dir, name + ".png"), optimize=True)
         root.destroy()
 
     root.after(2500, act)
@@ -204,13 +211,14 @@ def shoot(tmp, name, theme, lang, view, action):
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--shot":
-        tmp, name = sys.argv[2], sys.argv[3]
+        tmp, set_name, name = sys.argv[2], sys.argv[3], sys.argv[4]
         for shot in SHOTS:
             if shot[0] == name:
-                shoot(tmp, *shot)
+                shoot(tmp, set_name, *shot)
         return
 
-    os.makedirs(OUT, exist_ok=True)
+    for out_dir, _lang in SETS.values():
+        os.makedirs(out_dir, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="vrcwl_shots_")
     drive = free_drive_letter()
     subprocess.check_call(["subst", drive, tmp])
@@ -219,14 +227,15 @@ def main():
         with open(os.path.join(tmp, "worlds.json"), "w", encoding="utf-8") as f:
             json.dump({"worlds_dir": worlds_dir, "exe": exe, "favorites": favorites,
                        "launched": launched}, f)
-        for shot in SHOTS:
-            print("撮影:", shot[0])
-            subprocess.check_call([sys.executable, os.path.abspath(__file__),
-                                   "--shot", tmp, shot[0]])
+        for set_name in SETS:
+            for shot in SHOTS:
+                print(f"撮影: {set_name}/{shot[0]}")
+                subprocess.check_call([sys.executable, os.path.abspath(__file__),
+                                       "--shot", tmp, set_name, shot[0]])
     finally:
         subprocess.call(["subst", drive, "/d"])
         shutil.rmtree(tmp, ignore_errors=True)
-    print("保存先:", OUT)
+    print("保存先:", ", ".join(out_dir for out_dir, _lang in SETS.values()))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 A Windows app that lists the VRChat world files (`.vrcw`) on your PC and opens them in VRChat with one click.
 
-![Large icon view, light theme](docs/images/01_light_large.png)
+![Large icon view, light theme](docs/images/en/01_light_large.png)
 
 ## Features
 
@@ -18,18 +18,18 @@ A Windows app that lists the VRChat world files (`.vrcw`) on your PC and opens t
 
 ## Screenshots
 
-All screenshots use made-up worlds. All but the last one show the Japanese UI; you can switch the language in Settings → Appearance.
+All screenshots use made-up worlds.
 
 | | |
 |---|---|
-| ![Medium icon view, Dark · Purple](docs/images/02_dark_purple_medium.png) | ![Small icon view, Dark · Ocean](docs/images/03_dark_ocean_small.png) |
+| ![Medium icon view, Dark · Purple](docs/images/en/02_dark_purple_medium.png) | ![Small icon view, Dark · Ocean](docs/images/en/03_dark_ocean_small.png) |
 | Medium icons, Dark · Purple | Small icons, Dark · Ocean |
-| ![List view, Light · Warm](docs/images/04_light_warm_list.png) | ![Details view, Dark · Material Blue](docs/images/05_dark_details.png) |
+| ![List view, Light · Warm](docs/images/en/04_light_warm_list.png) | ![Details view, Dark · Material Blue](docs/images/en/05_dark_details.png) |
 | List, Light · Warm | Details, Dark · Material Blue |
-| ![Settings, General tab](docs/images/06_settings_general.png) | ![Settings, Appearance tab, Dark · Forest](docs/images/07_settings_appearance.png) |
+| ![Settings, General tab](docs/images/en/06_settings_general.png) | ![Settings, Appearance tab, Dark · Forest](docs/images/en/07_settings_appearance.png) |
 | Settings (General). The panel slides in from the right | Settings (Appearance). 8 themes to choose from |
-| ![English UI with the sort menu](docs/images/08_english_sort.png) | |
-| English UI (Light · Mint) with the sort menu | |
+| ![Sort menu, Light · Mint](docs/images/en/08_english_sort.png) | |
+| Sort menu, Light · Mint | |
 
 ## Download
 
@@ -90,7 +90,7 @@ Settings and the thumbnail cache are saved in `Documents\VRCWorldLoader`. If tha
 | `README.md` | Japanese README |
 | `build.py` | Builds the release ZIP and EXE |
 | `tools/make_screenshots.py` | Takes the README screenshots |
-| `docs/images/` | Screenshots |
+| `docs/images/` | Screenshots (`en/` holds the English ones) |
 | `vrcwl/app.py` | Main window: builds the screen and connects the features |
 | `vrcwl/settings.py` | Loading and saving settings |
 | `vrcwl/paths.py` | Decides where data is stored |

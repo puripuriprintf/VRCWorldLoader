@@ -87,7 +87,7 @@ python build.py
 | `VRCWorldLoader.py` | 起動用スクリプト |
 | `README.en.md` | 英語版の README |
 | `tools/make_screenshots.py` | README のスクリーンショットを作るスクリプト |
-| `docs/images/` | スクリーンショット |
+| `docs/images/` | スクリーンショット（`en/` は英語版 README 用） |
 | `build.py` | 配布用のZIPとEXEを作るスクリプト |
 | `vrcwl/app.py` | メイン画面（全体の組み立てと各機能のつなぎ） |
 | `vrcwl/settings.py` | 設定の読み込み・保存 |

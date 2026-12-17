@@ -39,14 +39,18 @@ class Tooltip:
         widget.bind("<Destroy>", lambda _e: self._on_destroy(widget), add="+")
 
     def attach_area(self, area, text_func):
-        """area（カードなど）とその中の部品のどこに乗せても出す。
+        """area（カードなど）とその中の部品のどこに乗せても、area のすぐ下に出す。
         中の部品どうしを移っても出し直さず、area の外へ出たときだけ消す。"""
+        def box():
+            x, y = area.winfo_rootx(), area.winfo_rooty()
+            return x, y, y + area.winfo_height()
+
         def enter(_e):
             if self._cell is area:
                 return
             self.hide()
             self._owner = self._cell = area
-            self._job = self.root.after(self.DELAY_MS, lambda: self._show(text_func()))
+            self._job = self.root.after(self.DELAY_MS, lambda: self._show(text_func(), box()))
 
         def check_left():
             if self._cell is not area:
@@ -64,8 +68,9 @@ class Tooltip:
             self._hide_on_press(widget)
         area.bind("<Destroy>", lambda _e: self._on_destroy(area), add="+")
 
-    def attach_cells(self, tree, text_at):
-        """text_at(event) が (セルを区別するキー, 文字) を返す。キーが変わったら出し直す。"""
+    def attach_cells(self, tree, text_at, box_at=None):
+        """text_at(event) が (セルを区別するキー, 文字) を返す。キーが変わったら出し直す。
+        box_at(key) が (左, 上, 下)（画面座標）を返すなら、その下に出す。"""
         def motion(event):
             key, text = text_at(event)
             if key == self._cell:
@@ -74,7 +79,8 @@ class Tooltip:
             self._cell = key
             if key is not None and text:
                 self._owner = tree
-                self._job = self.root.after(self.DELAY_MS, lambda: self._show(text))
+                self._job = self.root.after(
+                    self.DELAY_MS, lambda: self._show(text, box_at(key) if box_at else None))
 
         tree.bind("<Motion>", motion, add="+")
         tree.bind("<Leave>", lambda _e: self.hide(), add="+")
@@ -107,7 +113,9 @@ class Tooltip:
         self._owner = None
         self._cell = None
 
-    def _show(self, text):
+    def _show(self, text, box=None):
+        """box = (左, 上, 下)（画面座標）なら、その下に左端をそろえて出す。
+        None ならマウスの右下に出す。"""
         self._job = None
         if not text:
             return
@@ -122,13 +130,19 @@ class Tooltip:
                  padx=px(10), pady=px(7)).pack(padx=1, pady=1)
         win.update_idletasks()
         w, h = win.winfo_reqwidth(), win.winfo_reqheight()
-        pointer_x, pointer_y = self.root.winfo_pointerxy()
-        x, y = pointer_x + px(12), pointer_y + px(18)
+        if box is not None:
+            left, top, bottom = box
+            x, y = left, bottom + px(4)
+            above = top - h - px(4)  # 下に入りきらないときは上に出す
+        else:
+            left, top = self.root.winfo_pointerxy()
+            x, y = left + px(12), top + px(18)
+            above = top - h - px(10)
         # 画面の端からはみ出すなら内側へ寄せる（メインの画面にいるときだけ。他のモニターでは寄せない）
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        if 0 <= pointer_x < sw and x + w > sw:
+        if 0 <= left < sw and x + w > sw:
             x = max(0, sw - w - px(4))
-        if 0 <= pointer_y < sh and y + h > sh:
-            y = max(0, pointer_y - h - px(10))
+        if 0 <= top < sh and y + h > sh:
+            y = max(0, above)
         win.geometry(f"+{x}+{y}")
         self._win = win

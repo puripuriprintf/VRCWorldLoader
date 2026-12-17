@@ -384,7 +384,7 @@ class WorldTable:
         self.tree.bind("<Return>", self._on_return)
         self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Control-MouseWheel>", app.on_ctrl_wheel)
-        app.tooltip.attach_cells(self.tree, self._memo_at)
+        app.tooltip.attach_cells(self.tree, self._memo_at, self._row_box)
         self.update_headings()
 
     def _fit_columns(self, event):
@@ -405,6 +405,15 @@ class WorldTable:
         if not memo:
             return None, ""
         return iid, memo
+
+    def _row_box(self, iid):
+        """行の (左, 上, 下)（画面座標）。行が見えていなければ None（マウスの右下に出す）。"""
+        bbox = self.tree.bbox(iid)
+        if not bbox:
+            return None
+        x, y, _w, h = bbox
+        rx, ry = self.tree.winfo_rootx(), self.tree.winfo_rooty()
+        return rx + x, ry + y, ry + y + h
 
     def update_headings(self):
         settings = self.app.settings

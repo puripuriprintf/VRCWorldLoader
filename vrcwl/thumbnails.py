@@ -73,11 +73,17 @@ class ThumbnailStore:
 
     # ---- 右クリックで設定する画像 ----------------------------------------
     def save_custom(self, world_path, image_path):
-        """画像を縮小してキャッシュへ保存する（読めない画像などは例外）。"""
+        """画像を 16:9 の枠の縦と横の両方が埋まるまで（縦横比は保ったまま）拡大・縮小し、
+        はみ出た部分は中央を残して切り取ってキャッシュへ保存する（読めない画像などは例外）。"""
+        width, height = CUSTOM_THUMB_MAX, CUSTOM_THUMB_MAX * 9 // 16
         with Image.open(image_path) as source:
             rgba = source.convert("RGBA")
-            rgba.thumbnail((CUSTOM_THUMB_MAX, CUSTOM_THUMB_MAX), Image.Resampling.LANCZOS)
-            canvas = Image.new("RGB", rgba.size, "#20232a")
+            scale = max(width / rgba.width, height / rgba.height)
+            size = (max(width, round(rgba.width * scale)), max(height, round(rgba.height * scale)))
+            rgba = rgba.resize(size, Image.Resampling.LANCZOS)
+            left, top = (size[0] - width) // 2, (size[1] - height) // 2
+            rgba = rgba.crop((left, top, left + width, top + height))
+            canvas = Image.new("RGB", (width, height), "#20232a")  # 透明な部分の背景
             canvas.paste(rgba, mask=rgba.split()[3])
             os.makedirs(self.cache_dir, exist_ok=True)
             canvas.save(self.custom_cache_path(world_path), "JPEG", quality=90)

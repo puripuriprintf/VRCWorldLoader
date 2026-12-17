@@ -2,11 +2,14 @@
 
 import tkinter as tk
 
+from .graphics import is_inside, iter_widgets
+
 
 class Tooltip:
     """アプリ全体で1つだけ使う吹き出し。
 
     attach(widget, text_func)   … ウィジェットに乗せたときに出す
+    attach_area(area, text_func) … area とその中の部品のどこに乗せても出す
     attach_cells(tree, text_at) … 表（Treeview）のセルごとに出す
     文字が空のときは何も出さない。
     """
@@ -27,6 +30,32 @@ class Tooltip:
         widget.bind("<Leave>", lambda _e: self.hide(), add="+")
         widget.bind("<ButtonPress>", lambda _e: self.hide(), add="+")
         widget.bind("<Destroy>", lambda _e: self._on_destroy(widget), add="+")
+
+    def attach_area(self, area, text_func):
+        """area（カードなど）とその中の部品のどこに乗せても出す。
+        中の部品どうしを移っても出し直さず、area の外へ出たときだけ消す。"""
+        def enter(_e):
+            if self._cell is area:
+                return
+            self.hide()
+            self._owner = self._cell = area
+            self._job = self.root.after(self.DELAY_MS, lambda: self._show(text_func()))
+
+        def check_left():
+            if self._cell is not area:
+                return
+            try:
+                under = self.root.winfo_containing(*self.root.winfo_pointerxy())
+            except (tk.TclError, KeyError):
+                under = None
+            if under is None or not is_inside(under, area):
+                self.hide()
+
+        for widget in iter_widgets(area):
+            widget.bind("<Enter>", enter, add="+")
+            widget.bind("<Leave>", lambda _e: self.root.after(1, check_left), add="+")
+            widget.bind("<ButtonPress>", lambda _e: self.hide(), add="+")
+        area.bind("<Destroy>", lambda _e: self._on_destroy(area), add="+")
 
     def attach_cells(self, tree, text_at):
         """text_at(event) が (セルを区別するキー, 文字) を返す。キーが変わったら出し直す。"""
@@ -81,8 +110,8 @@ class Tooltip:
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.configure(bg=T["BORDER"])
-        tk.Label(win, text=text, bg=T["PANEL"], fg=T["TEXT"], font=ui.font(9, False),
-                 justify="left", anchor="w", wraplength=px(360),
+        tk.Label(win, text=text, bg=T["PANEL"], fg=T["TEXT"], font=ui.font(13, True),
+                 justify="left", anchor="w", wraplength=px(480),
                  padx=px(10), pady=px(7)).pack(padx=1, pady=1)
         win.update_idletasks()
         w, h = win.winfo_reqwidth(), win.winfo_reqheight()

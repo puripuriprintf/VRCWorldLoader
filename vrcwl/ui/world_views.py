@@ -206,15 +206,13 @@ class WorldGallery:
                            size=size, padx=padx, pady=pady, circle=True, follow_outer=follow)
 
     def _memo_label(self, parent, path, font, anchor):
-        """メモを1行で表示するラベル。入りきらないときはマウスを乗せると全文を出す。"""
+        """メモを1行で表示するラベル（全文はカードにマウスを乗せると吹き出しで出る）。"""
         T = self.ui.T
-        label = EllipsisLabel(parent, self.app.get_memo(path), font, bg=T["CARD"], fg=T["MUTED"],
-                              anchor=anchor, cursor="hand2", bd=0, pady=0)
-        self.app.tooltip.attach(label, lambda: label.full_text if label.truncated else "")
-        return label
+        return EllipsisLabel(parent, self.app.get_memo(path), font, bg=T["CARD"], fg=T["MUTED"],
+                             anchor=anchor, cursor="hand2", bd=0, pady=0)
 
     def _bind_card(self, card, path, launch_widgets):
-        """ダブルクリックで起動・ホバーで色替え・右クリックでメニュー。"""
+        """ダブルクリックで起動・ホバーで色替え（メモがあれば吹き出しで全文）・右クリックでメニュー。"""
         app = self.app
         for widget in launch_widgets:
             widget.bind("<Double-Button-1>", lambda _e, p=path: app.launch_world(p))
@@ -222,6 +220,8 @@ class WorldGallery:
         self.ui.bind_hover(card, widgets)
         for w in widgets:
             w.bind("<Button-3>", lambda e, p=path: app.show_context_menu(e, p))
+        if app.get_memo(path).strip():
+            app.tooltip.attach_area(card, lambda p=path: app.get_memo(p).strip())
 
     def _render_icons(self, items, level_key, avail):
         ui, app = self.ui, self.app
@@ -397,17 +397,12 @@ class WorldTable:
         self.tree.column("folder", width=int(rest * 0.38))
 
     def _memo_at(self, event):
-        """マウスの下がメモの列で、メモが列に入りきらないなら (セル, 全文) を返す。"""
-        if (self.tree.identify_region(event.x, event.y) != "cell"
-                or self.tree.identify_column(event.x) != "#3"):
+        """マウスの下の行にメモがあるなら、どの列でも長さにかかわらず (行, 全文) を返す。"""
+        if self.tree.identify_region(event.x, event.y) != "cell":
             return None, ""
         iid = self.tree.identify_row(event.y)
-        memo = self.app.get_memo(self._paths[iid]) if iid in self._paths else ""
+        memo = self.app.get_memo(self._paths[iid]).strip() if iid in self._paths else ""
         if not memo:
-            return None, ""
-        one_line = " ".join(memo.split())
-        room = self.tree.column("memo", "width") - self.ui.px(12)
-        if "\n" not in memo.strip() and self.ui.font(10, False).measure(one_line) <= room:
             return None, ""
         return iid, memo
 

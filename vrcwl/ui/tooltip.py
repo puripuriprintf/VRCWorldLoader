@@ -25,10 +25,17 @@ class Tooltip:
         self._cell = None
 
     # ---- 取り付け --------------------------------------------------------------
+    def _hide_on_press(self, widget):
+        """クリックで消す。<ButtonPress-1>（ボタン）や <Button-3>（右クリックのメニュー）が
+        バインドされた部品では、より具体的なそちらだけが呼ばれ <ButtonPress> は呼ばれないため、
+        左・右クリックにも個別に付ける。"""
+        for sequence in ("<ButtonPress>", "<ButtonPress-1>", "<ButtonPress-3>"):
+            widget.bind(sequence, lambda _e: self.hide(), add="+")
+
     def attach(self, widget, text_func):
         widget.bind("<Enter>", lambda _e: self._schedule(widget, text_func), add="+")
         widget.bind("<Leave>", lambda _e: self.hide(), add="+")
-        widget.bind("<ButtonPress>", lambda _e: self.hide(), add="+")
+        self._hide_on_press(widget)
         widget.bind("<Destroy>", lambda _e: self._on_destroy(widget), add="+")
 
     def attach_area(self, area, text_func):
@@ -54,7 +61,7 @@ class Tooltip:
         for widget in iter_widgets(area):
             widget.bind("<Enter>", enter, add="+")
             widget.bind("<Leave>", lambda _e: self.root.after(1, check_left), add="+")
-            widget.bind("<ButtonPress>", lambda _e: self.hide(), add="+")
+            self._hide_on_press(widget)
         area.bind("<Destroy>", lambda _e: self._on_destroy(area), add="+")
 
     def attach_cells(self, tree, text_at):
@@ -71,7 +78,7 @@ class Tooltip:
 
         tree.bind("<Motion>", motion, add="+")
         tree.bind("<Leave>", lambda _e: self.hide(), add="+")
-        tree.bind("<ButtonPress>", lambda _e: self.hide(), add="+")
+        self._hide_on_press(tree)
         tree.bind("<Destroy>", lambda _e: self._on_destroy(tree), add="+")
 
     # ---- 表示 / 非表示 ----------------------------------------------------------

@@ -1,7 +1,10 @@
 """表示用の整形など、小さな共通処理。"""
 
 import os
+import subprocess
+import sys
 import time
+import unicodedata
 
 
 def fmt_time(ts):
@@ -33,3 +36,39 @@ def ellipsize(text, max_chars):
 def world_stem(path):
     """ワールドファイル名から拡張子を除いたもの（表示名）。"""
     return os.path.splitext(os.path.basename(path))[0]
+
+
+def normalize_search(text):
+    """検索用に文字をそろえる（全角・半角の違いと大文字・小文字の違いをなくす）。"""
+    return unicodedata.normalize("NFKC", text or "").casefold()
+
+
+def search_terms(query):
+    """検索欄の文字を、空白（全角の空白も）で区切った語のリストにする。"""
+    return normalize_search(query).split()
+
+
+def world_matches(terms, name, memo=""):
+    """すべての語が、ワールド名かメモのどちらかに含まれるか。語が無ければ常に True。
+    （"sunset cafe" なら sunset と cafe の両方を含む Sunset_Cafe-Night が見つかる）"""
+    if not terms:
+        return True
+    haystack = normalize_search(name) + "\n" + normalize_search(memo)
+    return all(term in haystack for term in terms)
+
+
+def reveal_in_explorer(path):
+    """エクスプローラーでファイルを選んだ状態で開く。ファイルが無ければフォルダーを開く。
+    どちらも無ければ False。"""
+    path = os.path.normpath(path)
+    if sys.platform != "win32":
+        return False
+    if os.path.isfile(path):
+        # explorer は /select,"パス" の形でしか受け付けない（引数のリストにすると引用が崩れる）
+        subprocess.Popen(f'explorer /select,"{path}"')
+        return True
+    folder = os.path.dirname(path)
+    if os.path.isdir(folder):
+        os.startfile(folder)
+        return True
+    return False

@@ -11,6 +11,7 @@ VRC_SEARCH_API = "https://search.vrcwwt.com/api"
 VRC_SEARCH_HOME = "https://search.vrcwwt.com/"
 VRC_SEARCH_USER_AGENT = "VRCWorldLoader/1.0 (+mailto:wagyupu@pngk.uk)"
 API_MIN_INTERVAL = 12.5  # VRC Search API: max 5 requests/minute
+API_MISS_RETRY_SECONDS = 7 * 24 * 60 * 60  # 見つからなかったワールドは 7 日間探し直さない
 CUSTOM_THUMB_MAX = 640  # 設定したサムネイルの保存幅（高さは 16:9 で 360）
 
 # ---- 保存ファイル名 -------------------------------------------------

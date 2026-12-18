@@ -21,9 +21,9 @@ from .ui.memo_dialog import MemoDialog
 from .ui.popup import PopupMenu
 from .ui.settings_panel import SettingsPanel
 from .ui.tooltip import Tooltip
-from .ui.widgets import RoundCard
+from .ui.widgets import RoundCard, RoundField
 from .ui.world_views import WorldGallery, WorldTable
-from .utils import fav_key, world_stem
+from .utils import fav_key, reveal_in_explorer, search_terms, world_matches, world_stem
 from .vrchat import VRChatLauncher, apply_resolution_to_registry, is_vrchat_running
 
 
@@ -59,8 +59,16 @@ class VRChatWorldLoader:
         self._tb_wide = None
         self._bt_wide = None
         self.status_text = self.t("status_hint")
+        self.selected = None       # 選択中のワールド（クリック・キーボードで選ぶ）
+        self.visible_items = []    # いま並んでいるワールド（検索で絞り込んだ後）
+        self.search_entry = None
+        self._scroll_to_top = False  # 次の表示で一番上へ戻す（検索の文字を変えたとき）
+        # 検索の文字（保存しない）。画面を作り直しても残るよう、ここで1つだけ作る
+        self.filter_var = tk.StringVar(master=root)
+        self.filter_var.trace_add("write", lambda *_a: self._on_filter_changed())
 
         self._load_icons()
+        self._bind_keys()
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.save_settings()
@@ -153,6 +161,8 @@ class VRChatWorldLoader:
 
         self.tb_controls = tk.Frame(self.toolbar, bg=T["BG"])
         ctl = self.tb_controls
+        self._build_search(ctl)
+
         tk.Label(ctl, text=self.t("sort_by"), bg=T["BG"], fg=T["MUTED"],
                  font=ui.font(9, True)).pack(side="left", padx=(0, px(8)))
         measure = ui.font(10, True).measure
@@ -172,7 +182,10 @@ class VRChatWorldLoader:
             self._set_view_level, current=settings.view_level, size=10, padx=13, pady=7)
         self.view_buttons.pack(side="left", padx=(0, px(14)))
 
-        # 設定ボタン（歯車）。Pillowが無いときは文字の ⚙ を出す
+        # 再読み込みボタン（F5 と同じ）と設定ボタン（歯車）。Pillowが無いときは文字を出す
+        self.refresh_button = ui.make_icon_button(ctl, "↻", self.rescan, icon="refresh")
+        self.refresh_button.pack(side="left", padx=(0, px(8)))
+        self.tooltip.attach(self.refresh_button, lambda: self.t("refresh_tip"))
         self.menu_button = ui.make_icon_button(ctl, "⚙", self.settings_panel.toggle, icon="gear")
         self.menu_button.pack(side="left")
 
@@ -180,6 +193,49 @@ class VRChatWorldLoader:
         self.toolbar.bind("<Configure>", lambda e: self._layout_toolbar(e.width))
         self.tb_left.pack(side="left")
         self.tb_controls.pack(side="right")
+
+    def _build_search(self, parent):
+        """検索欄（ワールド名とメモで絞り込む）。空で入力していないときは説明を薄く出す。"""
+        ui = self.ui
+        T, px = ui.T, ui.px
+        field = RoundField(parent, ui, self.filter_var, width_chars=16, size=10)
+        field.pack(side="left", padx=(0, px(14)))
+        entry = self.search_entry = field.entry
+        font = ui.font(10, False)
+        placeholder = tk.Label(entry, text=self.t("search_placeholder"), bg=T["FIELD"],
+                               fg=T["MUTED"], font=font, bd=0, padx=0, pady=0, cursor="xterm")
+        clear = tk.Label(entry, text="✕", bg=T["FIELD"], fg=T["MUTED"], font=font, bd=0,
+                         padx=px(2), cursor="hand2")
+        self.search_clear = clear
+        self.tooltip.attach(clear, lambda: self.t("search_clear"))
+
+        def refresh(_e=None):
+            try:
+                focused = entry.focus_get() is entry
+            except (tk.TclError, KeyError):
+                focused = False
+            empty = not self.filter_var.get()
+            if empty and not focused:
+                placeholder.place(x=0, rely=0.5, anchor="w")
+            else:
+                placeholder.place_forget()
+            if empty:
+                clear.place_forget()
+            else:
+                clear.place(relx=1.0, rely=0.5, anchor="e")
+            field.set_border(T["ACCENT"] if focused else T["BORDER"])
+
+        self._refresh_search = refresh
+        placeholder.bind("<Button-1>", lambda _e: entry.focus_set())
+        clear.bind("<Button-1>", lambda _e: (self.clear_search(), "break")[1])
+        clear.bind("<Enter>", lambda _e: clear.configure(fg=T["TEXT"]))
+        clear.bind("<Leave>", lambda _e: clear.configure(fg=T["MUTED"]))
+        entry.bind("<FocusIn>", refresh, add="+")
+        entry.bind("<FocusOut>", refresh, add="+")
+        entry.bind("<Escape>", lambda _e: (self.clear_search(), "break")[1])
+        entry.bind("<Down>", lambda _e: (self._move_from_search(), "break")[1])
+        entry.bind("<Return>", lambda _e: (self._move_from_search(), "break")[1])
+        refresh()
 
     def _build_bottom_bar(self, main):
         """下部バー（角丸パネル：起動モード・プロファイル／ステータス）。"""
@@ -260,9 +316,158 @@ class VRChatWorldLoader:
 
     def _update_count(self):
         if self.library.folder_missing:
-            self.count_label.config(text=self.t("folder_missing"))
+            text = self.t("folder_missing")
+        elif search_terms(self.filter_var.get()):
+            text = self.t("count_filtered", shown=len(self.visible_items),
+                          n=len(self.library.worlds))
         else:
-            self.count_label.config(text=self.t("count", n=len(self.library.worlds)))
+            text = self.t("count", n=len(self.library.worlds))
+        try:
+            self.count_label.config(text=text)
+        except tk.TclError:
+            pass
+
+    # ---- 検索 ------------------------------------------------------
+    def _on_filter_changed(self):
+        self._scroll_to_top = True
+        if getattr(self, "_refresh_search", None) is not None:
+            try:
+                self._refresh_search()
+            except tk.TclError:
+                pass
+        self.schedule_render(120)
+
+    def filtered(self, items):
+        """検索欄の語をすべて、名前かメモに含むワールドだけにする。"""
+        terms = search_terms(self.filter_var.get())
+        if not terms:
+            return items
+        return [p for p in items if world_matches(terms, world_stem(p), self.get_memo(p))]
+
+    def focus_search(self):
+        if self.search_entry is None:
+            return
+        try:
+            self.search_entry.focus_set()
+            self.search_entry.select_range(0, "end")
+            self.search_entry.icursor("end")
+        except tk.TclError:
+            pass
+
+    def clear_search(self):
+        if self.filter_var.get():
+            self.filter_var.set("")
+        try:
+            if self.search_entry is not None and self.root.focus_get() is self.search_entry:
+                self.root.focus_set()
+        except (tk.TclError, KeyError):
+            pass
+
+    def _move_from_search(self):
+        """検索欄から結果へ移る（↓ / Enter）。選択中が無ければ先頭を選ぶ。"""
+        self.root.focus_set()
+        if self.render_job is not None:  # 絞り込みの反映を待たずに今の結果で動く
+            self.root.after_cancel(self.render_job)
+            self.render()
+        self._select_relative("current")
+
+    # ---- 選択とキーボード操作 ----------------------------------------
+    def select_world(self, path, focus=False, see=False):
+        """path を選択中にしてカードを強調する（詳細表示の表は、表が自分で選択を持つ）。
+        focus=True なら検索欄などからキーボードの操作を画面へ戻す。"""
+        self.selected = path
+        self.gallery.set_selected(path)
+        if see:
+            self.gallery.see(path)
+        if focus:
+            self.root.focus_set()
+
+    def _bind_keys(self):
+        """メイン画面のキー操作。root（ウィンドウ全体）に付けるので画面を作り直しても残る。"""
+        r = self.root
+        for seq in ("<Control-f>", "<Control-F>"):
+            r.bind(seq, lambda e: self._on_key(e, self.focus_search, in_entry=True))
+        r.bind("<F5>", lambda e: self._on_key(e, self.rescan, in_entry=True))
+        for seq in ("<Return>", "<KP_Enter>"):
+            r.bind(seq, lambda e: self._on_key(e, self._launch_selected))
+        for seq in ("<App>", "<Shift-F10>"):
+            r.bind(seq, lambda e: self._on_key(e, self._menu_for_selected))
+        for key, move in (("Left", -1), ("Right", 1), ("Up", "up"), ("Down", "down"),
+                          ("Home", "home"), ("End", "end"), ("Prior", "pageup"),
+                          ("Next", "pagedown")):
+            r.bind(f"<{key}>", lambda e, m=move: self._on_key(
+                e, lambda: self._select_relative(m), nav=True))
+
+    def _on_key(self, event, action, in_entry=False, nav=False):
+        """設定パネル・メニューを開いている間と、入力欄で文字を打っている間は反応しない
+        （in_entry=True のキーは入力欄でも使える）。nav=True（矢印など）は、詳細表示の
+        表が自分で扱うので、表を操作している間は表に任せる。"""
+        if self.settings_panel.is_open or self.popup.is_open:
+            return None
+        widget = event.widget
+        if not in_entry and isinstance(widget, (tk.Entry, tk.Text, tk.Spinbox)):
+            return None
+        if nav and widget is self.table.tree:
+            return None
+        action()
+        return "break"
+
+    def _select_relative(self, move):
+        items = self.visible_items
+        if not items:
+            return
+        if VIEW_LEVELS[self.settings.view_level] == "details":
+            self.table.focus_selection()  # 表へ移る（以降の矢印キーは表が扱う）
+            return
+        cols = max(1, self.gallery.columns)
+        last = len(items) - 1
+        index = items.index(self.selected) if self.selected in items else None
+        if index is None:
+            new = last if move == "end" else 0
+        elif move == "current":
+            new = index
+        elif move in (-1, 1):
+            new = index + move
+        elif move == "up":
+            new = index - cols if index >= cols else index
+        elif move == "down":
+            # 下の段が無ければ動かない。下の段が短ければその段の最後へ
+            new = min(index + cols, last) if index // cols < last // cols else index
+        elif move == "home":
+            new = 0
+        elif move == "end":
+            new = last
+        else:  # pageup / pagedown：見えている段の数だけ動く
+            rows = self.gallery.visible_rows()
+            step = cols * max(1, rows - 1)
+            new = index - step if move == "pageup" else index + step
+            if move == "pageup" and new < 0:
+                new = index % cols
+            if move == "pagedown" and new > last:
+                new = last if index // cols < last // cols else index
+        new = max(0, min(last, new))
+        self.select_world(items[new], focus=True, see=True)
+
+    def _launch_selected(self):
+        if self.selected in self.visible_items:
+            self.launch_world(self.selected)
+
+    def _menu_for_selected(self):
+        path = self.selected
+        if path not in self.visible_items:
+            return
+        if VIEW_LEVELS[self.settings.view_level] == "details":
+            point = self.table.row_center(path, see=True)
+        else:
+            self.gallery.see(path)
+            self.root.update_idletasks()
+            point = self.gallery.card_center(path)
+        if point is None:
+            return
+
+        class _At:
+            x_root, y_root = point
+        self.show_context_menu(_At, path)
 
     # ---- 起動モード / プロファイル / 表示 / 並び替え ---------------
     def _set_mode(self, value):
@@ -408,22 +613,34 @@ class VRChatWorldLoader:
         return "break"
 
     # ---- ワールドの検索と表示 ---------------------------------------
-    def scan_worlds(self):
+    def scan_worlds(self, status=None):
+        """検索フォルダーを読み込む。status(件数) を渡すと、読み込んだ後のステータスにする。"""
         folder = self.settings.search_dir.strip()
         self.save_settings()
         self.gallery.images.clear()
         if not self.library.scan(folder):
-            self._update_count()
             self.render()
             return
-        self._update_count()
+        if self.selected not in self.library.meta:
+            self.selected = None
         self.render()
-        self._set_status(self.t("status_hint"))
+        self._set_status(status(len(self.library.worlds)) if status else self.t("status_hint"))
         self.thumb_lookup.start(
             self.library.worlds,
             on_start=lambda n: self._set_status(self.t("status_api_searching", n=n)),
-            on_found=lambda: self.schedule_render(200),
+            on_found=lambda: self._on_thumbnail_found(),
             on_finish=lambda found: self._set_status(self.t("status_api_done", found=found)))
+
+    def _on_thumbnail_found(self):
+        self.gallery.images.clear()
+        self.schedule_render(200)
+
+    def rescan(self):
+        """検索フォルダーを読み込み直す（再読み込みボタン / F5）。"""
+        self.popup.close()
+        self.tooltip.hide()
+        # 新しくサムネイルの検索が始まれば、ステータスはそちらの表示になる
+        self.scan_worlds(status=lambda n: self.t("status_rescanned", n=n))
 
     def schedule_render(self, delay=0):
         if self.render_job is not None:
@@ -446,17 +663,22 @@ class VRChatWorldLoader:
         self.render_job = None
         settings = self.settings
         level_key = VIEW_LEVELS[settings.view_level]
-        items = self.library.sorted(settings.sort_key, settings.sort_desc,
-                                    settings.favorites, settings.last_launched)
+        items = self.filtered(self.library.sorted(settings.sort_key, settings.sort_desc,
+                                                  settings.favorites, settings.last_launched))
+        self.visible_items = items
+        keep_scroll = not self._scroll_to_top
+        self._scroll_to_top = False
+        self._update_count()
 
         # 詳細表示（Pillow不要）
         if items and level_key == "details":
             self._show_view(details=True)
-            self.table.render(items)
+            self.table.render(items, keep_scroll=keep_scroll)
             return
 
         self._show_view(details=False)
-        self.gallery.render(items, level_key)
+        empty = self.t("no_match") if self.library.worlds else None
+        self.gallery.render(items, level_key, empty_text=empty, keep_scroll=keep_scroll)
 
     # ---- 右クリックメニュー / サムネイルの設定 ------------------------
     def show_context_menu(self, event, world_path):
@@ -477,6 +699,12 @@ class VRChatWorldLoader:
              "command": lambda: self.set_custom_thumbnail(world_path)},
             {"label": self.t("ctx_thumb_reset"), "enabled": has_custom,
              "command": lambda: self.reset_custom_thumbnail(world_path)},
+            {"label": self.t("ctx_thumb_refetch"),
+             "enabled": Image is not None and not self.thumbnails.has_local_or_custom(world_path),
+             "command": lambda: self.refetch_thumbnail(world_path)},
+            {"sep": True, "label": ""},
+            {"label": self.t("ctx_reveal"),
+             "command": lambda: self.reveal_world(world_path)},
         ]
         self.popup.open(items, at=(event.x_root, event.y_root), min_width=self.ui.px(240))
 
@@ -505,6 +733,27 @@ class VRChatWorldLoader:
         self.gallery.images.clear()
         self._set_status(self.t("status_thumb_reset", name=world_stem(world_path)))
         self.schedule_render(0)
+
+    def refetch_thumbnail(self, world_path):
+        """VRC Search の画像を消して、もう一度探す（違う画像が付いていたときなど）。"""
+        self.thumbnails.forget_api(world_path)
+        self.gallery.images.clear()
+        self.schedule_render(0)
+        name = world_stem(world_path)
+        self._set_status(self.t("status_thumb_refetch", name=name))
+        self.thumb_lookup.start(
+            [world_path],
+            on_start=lambda n: self._set_status(self.t("status_api_searching", n=n)),
+            on_found=lambda: self._on_thumbnail_found(),
+            on_finish=lambda found: self._set_status(self.t("status_api_done", found=found)))
+
+    def reveal_world(self, world_path):
+        try:
+            ok = reveal_in_explorer(world_path)
+        except OSError:
+            ok = False
+        if not ok:
+            self._set_status(self.t("status_reveal_missing", name=os.path.basename(world_path)))
 
     # ---- 起動 -------------------------------------------------------
     def launch_world(self, world_path):

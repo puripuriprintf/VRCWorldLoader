@@ -640,7 +640,8 @@ pump(200)
 items = [i for i in captured[-1] if not i.get("sep")]
 labels = [i["label"] for i in items]
 check("メニューの項目", labels == [app.t("ctx_launch"), app.t("ctx_fav_add"), app.t("ctx_memo_add"),
-                                   app.t("ctx_thumb_set"), app.t("ctx_thumb_reset")], labels)
+                                   app.t("ctx_thumb_set"), app.t("ctx_thumb_reset"),
+                                   app.t("ctx_thumb_refetch"), app.t("ctx_reveal")], labels)
 check("サムネイル未設定ならリセットは押せない", items[4].get("enabled") is False)
 app.popup.close()
 items[1]["command"]()

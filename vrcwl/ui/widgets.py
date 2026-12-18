@@ -130,6 +130,8 @@ class RoundField(tk.Canvas):
 
     def _redraw(self):
         w, h = self._size
+        if min(w, h) <= 2 * self.ui.px(14):
+            return  # 並べ直しの途中で一瞬だけ小さくなったとき（角丸が描けない）
         T = self.ui.T
         self.delete("bg")
         self._photo = self.ui.paint_round(self, w, h, self.ui.px(14), T["FIELD"],
@@ -157,6 +159,7 @@ class RoundCard(tk.Frame):
         self._radius, self._pad = ui.px(radius), ui.px(pad)
         self._bw = ui.px(bw) if outline else 0
         self._hovering = False
+        self._selected = False
         self._size = (0, 0)
         self._photo = None
         self._bgcv = tk.Canvas(self, bg=outer, highlightthickness=0, bd=0)
@@ -183,8 +186,12 @@ class RoundCard(tk.Frame):
         if w <= 2 or h <= 2:
             return
         self._bgcv.delete("bg")
+        if self._selected:  # 選択中は太いアクセント色の枠
+            outline, bw = self.ui.T["ACCENT"], max(self._bw, self.ui.px(2))
+        else:
+            outline, bw = self._outline, self._bw
         self._photo = self.ui.paint_round(self._bgcv, w, h, self._radius, self._fill,
-                                          self._outline, self._bw, self._outer)
+                                          outline, bw, self._outer)
 
     def _recolor(self, widget, old, new):
         for child in widget.winfo_children():
@@ -203,10 +210,25 @@ class RoundCard(tk.Frame):
         if on == self._hovering:
             return
         self._hovering = on
+        self._apply_state()
+
+    def set_selected(self, on):
+        """キーボード操作やクリックで選んだカード（ホバーと同じ色＋アクセント色の枠）。"""
+        if on == self._selected:
+            return
+        self._selected = on
+        self._apply_state()
+
+    @property
+    def selected(self):
+        return self._selected
+
+    def _apply_state(self):
         old = self._fill
-        self._fill = self._hover_fill if on else self._base_fill
-        self.inner.configure(bg=self._fill)
-        self._recolor(self.inner, old, self._fill)
+        self._fill = self._hover_fill if (self._hovering or self._selected) else self._base_fill
+        if self._fill != old:
+            self.inner.configure(bg=self._fill)
+            self._recolor(self.inner, old, self._fill)
         self._draw()
 
 

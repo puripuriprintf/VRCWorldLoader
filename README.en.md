@@ -8,14 +8,27 @@ A Windows app that lists the VRChat world files (`.vrcw`) on your PC and opens t
 
 ## Features
 
-- Lists every `.vrcw` file in a folder you choose, including subfolders
+- Lists every `.vrcw` file in a folder you choose, including subfolders. The reload button (or F5) reads the folder again
+- Search by world name and memo. Separate words with spaces to find worlds that contain all of them. Case and full-width/half-width characters are ignored
 - Views: icons (large, medium, small), list, and details. Ctrl+scroll also switches the view
 - Sorting by name, date added, date modified, size or last launched. Favorites always stay at the top
-- Thumbnails from an image with the same name as the world, an image you set by right-clicking, or the public world's image found on [VRC Search](https://search.vrcwwt.com/)
+- Thumbnails from an image with the same name as the world, an image you set by right-clicking, or the public world's image found on [VRC Search](https://search.vrcwwt.com/). Only exact name matches are used. Worlds that weren't found aren't searched again for 7 days; right-click and choose "Fetch thumbnail again" to search right away
+- Right-click a world and choose "Show in Explorer" to open the folder it's in
 - Memos: right-click a world to add a memo. It appears on one line under the world name; long memos are shortened with "…" and shown in full when you hover over them
 - Launch in VR or desktop mode, with profile 0 to 5
 - Resolution, fullscreen, monitor and window position at launch (written to the registry just before VRChat starts)
 - Extra launch arguments, 8 themes, UI size, and display language (English, 日本語, 한국어)
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| ← → ↑ ↓ / Home / End / Page Up / Page Down | Select a world |
+| Enter | Launch the selected world |
+| Ctrl+F | Go to the search box (press ↓ or Enter there to move to the results) |
+| Esc (in the search box) | Clear the search |
+| F5 | Reload |
+| Menu key / Shift+F10 | Open the right-click menu for the selected world |
 
 ## Screenshots
 

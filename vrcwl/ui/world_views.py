@@ -90,6 +90,8 @@ class WorldGallery:
         self._frame_item = None
         self._scroll_token = 0
         self._last_canvas_w = 0
+        self._cards = {}    # ワールドファイルのパス -> カード（いま並んでいるもの）
+        self.columns = 1    # いまの列数（キーボードの上下移動に使う）
 
     # ---- 部品 ----------------------------------------------------------------
     def build(self, parent):
@@ -157,17 +159,81 @@ class WorldGallery:
             self._last_canvas_w = event.width
             self.app.schedule_render(80)
 
+    # ---- 選択 ----------------------------------------------------------------
+    def set_selected(self, path):
+        """path のカードを選択中の見た目にする（None なら選択なし）。"""
+        for card_path, card in self._cards.items():
+            try:
+                card.set_selected(card_path == path)
+            except tk.TclError:
+                pass
+
+    def see(self, path):
+        """path のカードが見えるようにスクロールする。"""
+        card = self._cards.get(path)
+        if card is None:
+            return
+        try:
+            self.canvas.update_idletasks()
+            bbox = self.canvas.bbox(self._frame_item)
+            view_h = self.canvas.winfo_height()
+            total = max(bbox[3] if bbox else 0, view_h)
+            top = card.winfo_y()
+            bottom = top + card.winfo_height()
+            current = self.canvas.canvasy(0)
+        except tk.TclError:
+            return
+        if total <= view_h:
+            return
+        # スクロールは yscrollincrement の倍数に丸められるので、切れないよう外側へ丸める
+        inc = max(1, int(self.canvas.cget("yscrollincrement") or 1))
+        margin = self.ui.px(4)
+        if top - margin < current:
+            target = max(0, top - margin) // inc * inc
+        elif bottom + margin > current + view_h:
+            target = -(-(bottom + margin - view_h) // inc) * inc
+        else:
+            return
+        # 下端を超えた分は Tk が丸めた後に範囲内へ戻すので、ここでは切り詰めない
+        # （先に切り詰めると、刻みへの丸めで下端まで届かないことがある）
+        self.canvas.yview_moveto(target / total)
+
+    def visible_rows(self):
+        """窓に見えている段の数（だいたい。PageUp / PageDown の移動量に使う）。"""
+        cards = list(self._cards.values())
+        try:
+            row_h = cards[0].winfo_height() if cards else 0
+            return max(1, self.canvas.winfo_height() // max(1, row_h))
+        except tk.TclError:
+            return 1
+
+    def card_center(self, path):
+        """カードの中央（画面座標）。無ければ None。"""
+        card = self._cards.get(path)
+        if card is None:
+            return None
+        try:
+            return (card.winfo_rootx() + card.winfo_width() // 2,
+                    card.winfo_rooty() + card.winfo_height() // 2)
+        except tk.TclError:
+            return None
+
     # ---- 表示 ----------------------------------------------------------------
-    def render(self, items, level_key):
-        """items を level_key（large / medium / small / list）の形で並べる。"""
+    def render(self, items, level_key, empty_text=None, keep_scroll=True):
+        """items を level_key（large / medium / small / list）の形で並べる。
+        keep_scroll=False なら一番上から表示する（検索の文字を変えたときなど）。"""
         T = self.ui.T
         self.canvas.update_idletasks()
-        y0 = self.canvas.yview()[0]
+        y0 = self.canvas.yview()[0] if keep_scroll else 0.0
+        if not keep_scroll:
+            self.canvas.yview_moveto(0)
         self._reset_frame()
+        self._cards = {}
+        self.columns = 1
         self.images.trim()
 
         if not items:
-            tk.Label(self.frame, text=self.ui.t("no_worlds"), bg=T["BG"], fg=T["MUTED"],
+            tk.Label(self.frame, text=empty_text or self.ui.t("no_worlds"), bg=T["BG"], fg=T["MUTED"],
                      font=self.ui.font(12, False)).grid(row=0, column=0, padx=20, pady=40)
             return
         if Image is None:
@@ -180,6 +246,7 @@ class WorldGallery:
             self._render_list(items, avail)
         else:
             self._render_icons(items, level_key, avail)
+        self.set_selected(self.app.selected)
 
         # 角丸カードは描画後にサイズが確定するため、少し待ってスクロール位置を復元する
         self._scroll_token += 1
@@ -212,14 +279,18 @@ class WorldGallery:
                              anchor=anchor, cursor="hand2", bd=0, pady=0)
 
     def _bind_card(self, card, path, launch_widgets):
-        """ダブルクリックで起動・ホバーで色替え（メモがあれば吹き出しで全文）・右クリックでメニュー。"""
+        """クリックで選択・ダブルクリックで起動・ホバーで色替え（メモがあれば吹き出しで全文）・
+        右クリックでメニュー。"""
         app = self.app
+        self._cards[path] = card
         for widget in launch_widgets:
             widget.bind("<Double-Button-1>", lambda _e, p=path: app.launch_world(p))
         widgets = list(iter_widgets(card))
         self.ui.bind_hover(card, widgets)
         for w in widgets:
-            w.bind("<Button-3>", lambda e, p=path: app.show_context_menu(e, p))
+            w.bind("<ButtonPress-1>", lambda _e, p=path: app.select_world(p, focus=True), add="+")
+            w.bind("<Button-3>", lambda e, p=path: (app.select_world(p, focus=True),
+                                                    app.show_context_menu(e, p)))
         if app.get_memo(path).strip():
             app.tooltip.attach_area(card, lambda p=path: app.get_memo(p).strip())
 
@@ -294,6 +365,7 @@ class WorldGallery:
 
             self._bind_card(card, path, launch_widgets)
 
+        self.columns = columns
         # 端数のぶんは、列の間に均等に配る（右だけに余白が残らない）
         for col in range(columns):
             self.frame.grid_columnconfigure(col, weight=1)
@@ -303,6 +375,7 @@ class WorldGallery:
         T = ui.T
         tw, th = 48, 27
         columns = max(1, avail // ui.px(330))
+        self.columns = columns
         show_memo = any(app.get_memo(path) for path in items)
         memo_font = ui.font(8, False)
         for index, path in enumerate(items):
@@ -347,6 +420,7 @@ class WorldTable:
         self.tree = None
         self.columns = []
         self._paths = {}  # 行ID -> ワールドファイルのパス
+        self._iids = {}   # ワールドファイルのパス -> 行ID
 
     def build(self, parent):
         ui, app = self.ui, self.app
@@ -382,6 +456,7 @@ class WorldTable:
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-Button-1>", self._on_double)
         self.tree.bind("<Return>", self._on_return)
+        self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Control-MouseWheel>", app.on_ctrl_wheel)
         app.tooltip.attach_cells(self.tree, self._memo_at, self._row_box)
@@ -427,11 +502,12 @@ class WorldTable:
             else:
                 self.tree.heading(col, text=text)
 
-    def render(self, items):
+    def render(self, items, keep_scroll=True):
         app = self.app
-        y0 = self.tree.yview()[0]
+        y0 = self.tree.yview()[0] if keep_scroll else 0.0
         self.tree.delete(*self.tree.get_children())
         self._paths.clear()
+        self._iids.clear()
         self.update_headings()
 
         for i, path in enumerate(items):
@@ -453,8 +529,41 @@ class WorldTable:
             iid = str(i)
             self.tree.insert("", "end", iid=iid, values=values, tags=tags)
             self._paths[iid] = path
+            self._iids[path] = iid
+        selected = self._iids.get(app.selected)
+        if selected is not None:
+            self.tree.selection_set(selected)
+            self.tree.focus(selected)
         app.root.update_idletasks()
         self.tree.yview_moveto(y0)
+
+    def focus_selection(self):
+        """表にキーボードの操作を移す（選択中の行、無ければ先頭の行を選ぶ）。"""
+        iid = self._iids.get(self.app.selected)
+        if iid is None:
+            children = self.tree.get_children()
+            if not children:
+                return
+            iid = children[0]
+        self.tree.focus_set()
+        self.tree.selection_set(iid)
+        self.tree.focus(iid)
+        self.tree.see(iid)
+
+    def row_center(self, path, see=False):
+        """行の中央付近（画面座標）。行が見えていなければ None。see=True なら見えるようにする。"""
+        iid = self._iids.get(path)
+        if iid is None:
+            return None
+        if see:
+            self.tree.see(iid)
+            self.tree.update_idletasks()
+        bbox = self.tree.bbox(iid)
+        if not bbox:
+            return None
+        x, y, w, h = bbox
+        return (self.tree.winfo_rootx() + x + min(w, self.ui.px(160)) // 2,
+                self.tree.winfo_rooty() + y + h // 2)
 
     # ---- イベント ------------------------------------------------------------
     def _on_click(self, event):
@@ -476,10 +585,16 @@ class WorldTable:
         if iid in self._paths:
             self.app.launch_world(self._paths[iid])
 
+    def _on_select(self, _event):
+        selection = self.tree.selection()
+        if selection and selection[0] in self._paths:
+            self.app.selected = self._paths[selection[0]]
+
     def _on_return(self, _event):
         selection = self.tree.selection()
         if selection and selection[0] in self._paths:
             self.app.launch_world(self._paths[selection[0]])
+        return "break"  # 画面全体の Enter（起動）と二重にしない
 
     def _on_right_click(self, event):
         iid = self.tree.identify_row(event.y)

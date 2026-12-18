@@ -43,6 +43,7 @@ from vrcwl.ui.graphics import iter_widgets  # noqa: E402
 from vrcwl.ui.tooltip import Tooltip  # noqa: E402
 from vrcwl.ui.widgets import RoundSegment, ToggleSwitch  # noqa: E402
 from vrcwl.utils import ellipsize, fav_key, fmt_size, fmt_time, world_stem  # noqa: E402
+from tests.monitor import move, place  # noqa: E402
 
 results = []
 section_name = [""]
@@ -499,7 +500,7 @@ root = tk.Tk()
 root.report_callback_exception = lambda et, ev, tb: tk_errors.append(
     "".join(traceback.format_exception(et, ev, tb, limit=4)))
 app = appmod.VRChatWorldLoader(root, dp)
-root.geometry("1200x800+40+40")
+place(root, 1200, 800)  # 出すモニターは VRCWL_TEST_MONITOR で選べる
 root.attributes("-topmost", True)
 pointer = [0, 0]
 root.winfo_pointerxy = lambda: tuple(pointer)
@@ -681,6 +682,8 @@ dlg = opened[-1]
 check("メモ画面が開く・ワールド名を表示", dlg.win.winfo_exists() and any(
     w.winfo_class() == "Label" and w.cget("text") == "Alpha" for w in iter_widgets(dlg.win)))
 dlg.text.insert("end", "  一行目\n二行目  ")
+dlg.text.focus_force()  # キーはフォーカスのある部品へ届くので、先に合わせる
+pump(100)
 dlg.text.event_generate("<Control-Return>")
 pump(300)
 check("Ctrl+Enter で保存（前後の空白は除く）", app.get_memo(WP[0]) == "一行目\n二行目"
@@ -693,6 +696,8 @@ pump(300)
 dlg = opened[-1]
 check("開き直すと今のメモが入っている", dlg.text.get("1.0", "end-1c") == "一行目\n二行目")
 dlg.text.insert("end", "追記")
+dlg.win.focus_force()  # キーはフォーカスのある部品へ届くので、先に合わせる
+pump(100)
 dlg.win.event_generate("<Escape>")
 pump(200)
 check("Esc でキャンセル（変わらない）", app.get_memo(WP[0]) == "一行目\n二行目" and not dlg.win.winfo_exists())
@@ -992,6 +997,8 @@ pump(400)
 check("パネルの外をクリックで閉じる", not panel.is_open)
 panel.open()
 pump(400)
+root.focus_force()  # Tk はキーをフォーカスのある部品へ送るので、先に合わせておく
+pump(100)
 root.event_generate("<Escape>")
 pump(400)
 check("Esc で閉じる", not panel.is_open)
@@ -1057,6 +1064,7 @@ root = tk.Tk()
 root.report_callback_exception = lambda et, ev, tb: tk_errors.append(
     "".join(traceback.format_exception(et, ev, tb, limit=4)))
 app = appmod.VRChatWorldLoader(root, DataPaths(data_dir))
+move(root)  # 大きさは保存したものを使い、位置だけそろえる
 pump(800)
 check("再起動：設定を引き継ぐ", (app.settings.view_level, app.settings.ui_size, app.settings.language,
                                  app.settings.search_dir) == (1, "standard", "ja", worlds_dir))

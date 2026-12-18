@@ -92,6 +92,23 @@ This creates two files in the `dist` folder. Both run on PCs without Python.
 
 To regenerate the screenshots, run `python tools/make_screenshots.py`. Don't place other windows over the app while it takes them.
 
+## Tests
+
+```
+python tests/full_check.py
+python tests/memo_thumbnail_check.py
+python tests/search_keys_check.py
+```
+
+These tests open the real app and operate it. They don't touch your own settings or VRChat. Don't place other windows over the app while they run.
+
+The window opens on the main monitor. To use another monitor, set the environment variable `VRCWL_TEST_MONITOR` to the Windows display number (`2` for `\\.\DISPLAY2`). This also applies to taking screenshots with `tools/make_screenshots.py`.
+
+```
+$env:VRCWL_TEST_MONITOR = "2"   # PowerShell
+set VRCWL_TEST_MONITOR=2        # Command Prompt
+```
+
 ## Where settings are stored
 
 Settings and the thumbnail cache are saved in `Documents\VRCWorldLoader`. If that folder can't be written to, they are saved next to the app.
@@ -104,6 +121,7 @@ Settings and the thumbnail cache are saved in `Documents\VRCWorldLoader`. If tha
 | `README.md` | Japanese README |
 | `build.py` | Builds the release ZIP and EXE |
 | `tools/make_screenshots.py` | Takes the README screenshots |
+| `tests/` | Tests (`monitor.py` chooses the monitor the test window opens on) |
 | `docs/images/` | Screenshots (`en/` holds the English ones) |
 | `vrcwl/app.py` | Main window: builds the screen and connects the features |
 | `vrcwl/settings.py` | Loading and saving settings |

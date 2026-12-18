@@ -90,6 +90,23 @@ python build.py
 - コンパイラーが無いときは `pip install pyinstaller` のあと `python build.py --stock` で、作り直さずにビルドできます（誤検知されやすくなります）
 - ほかにも、UPX 圧縮は使わず、バージョン情報を埋め込んでいます
 
+## テスト
+
+```
+python tests/full_check.py
+python tests/memo_thumbnail_check.py
+python tests/search_keys_check.py
+```
+
+実際にアプリの画面を開いて操作するテストです（自分の設定や VRChat には触れません）。実行中はウィンドウの上に何も重ねないでください。
+
+ウィンドウはメインのモニターに出ます。ほかのモニターに出すときは、環境変数 `VRCWL_TEST_MONITOR` に Windows の表示番号（`\\.\DISPLAY2` なら `2`）を入れます。スクリーンショットの撮影（`tools/make_screenshots.py`）も同じです。
+
+```
+$env:VRCWL_TEST_MONITOR = "2"   # PowerShell
+set VRCWL_TEST_MONITOR=2        # コマンドプロンプト
+```
+
 ## 設定の保存場所
 
 設定とサムネイルのキャッシュは `ドキュメント\VRCWorldLoader` に保存されます（書き込めない場合はアプリと同じフォルダー）。
@@ -101,6 +118,7 @@ python build.py
 | `VRCWorldLoader.py` | 起動用スクリプト |
 | `README.en.md` | 英語版の README |
 | `tools/make_screenshots.py` | README のスクリーンショットを作るスクリプト |
+| `tests/` | テスト（`monitor.py` はテストのウィンドウを出すモニターの指定） |
 | `docs/images/` | スクリーンショット（`en/` は英語版 README 用） |
 | `build.py` | 配布用のZIPとEXEを作るスクリプト |
 | `vrcwl/app.py` | メイン画面（全体の組み立てと各機能のつなぎ） |

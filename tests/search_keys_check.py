@@ -30,6 +30,7 @@ from vrcwl.paths import DataPaths  # noqa: E402
 from vrcwl.thumbnails import ThumbnailLookup, ThumbnailStore  # noqa: E402
 from vrcwl.ui.graphics import iter_widgets  # noqa: E402
 from vrcwl.utils import search_terms, world_matches  # noqa: E402
+from tests.monitor import place  # noqa: E402
 
 results = []
 
@@ -259,7 +260,7 @@ root = tk.Tk()
 root.report_callback_exception = lambda et, ev, tb: tk_errors.append(
     "".join(traceback.format_exception(et, ev, tb, limit=4)))
 app = appmod.VRChatWorldLoader(root, dp)
-root.geometry("1300x800+40+40")
+place(root, 1300, 800)  # 出すモニターは VRCWL_TEST_MONITOR で選べる
 root.attributes("-topmost", True)
 
 
@@ -283,7 +284,12 @@ def labels_text():
 
 
 def key(seq, widget=None):
-    (widget or root).event_generate(seq, when="now")
+    """キーを押す。Tk はキーをフォーカスのある部品へ送るので、先に送り先へフォーカスを合わせる
+    （テスト中にフォーカスがずれて、検索欄などに届いてしまうのを防ぐ）。"""
+    target = widget or root
+    target.focus_force()
+    pump(60)
+    target.event_generate(seq, when="now")
     pump(80)
 
 
@@ -404,7 +410,9 @@ pump(400)
 captured.clear()
 key("<Shift-F10>")
 pump(200)
-check("Shift+F10 で選んだワールドのメニュー", captured and app.popup.is_open)
+# 開いたメニューは、ほかのウィンドウがフォーカスを取ると閉じるので、開いた記録で確かめる
+check("Shift+F10 で選んだワールドのメニュー", len(captured) == 1 and any(
+    i.get("label") == app.t("ctx_launch") for i in captured[-1]))
 app.popup.close()
 pump(200)
 

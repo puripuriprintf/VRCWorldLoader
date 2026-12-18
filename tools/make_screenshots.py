@@ -5,6 +5,7 @@
 架空のワールドと一時フォルダーの設定で起動して撮るので、自分の設定やワールドは写らない。
 一時フォルダーは subst で空いているドライブ（X: など）に割り当てるので、ユーザー名も写らない。
 画面をそのまま撮るため、撮影中はウィンドウの上に何も重ねないこと。
+出すモニターは環境変数 VRCWL_TEST_MONITOR（Windows の表示番号）で選べる（既定はメイン）。
 """
 
 import ctypes
@@ -171,6 +172,7 @@ def shoot(tmp, set_name, name, theme, lang, view, action):
     from vrcwl import thumbnails
     from vrcwl.app import VRChatWorldLoader
     from vrcwl.paths import DataPaths
+    from tests.monitor import place
 
     with open(os.path.join(tmp, "worlds.json"), encoding="utf-8") as f:
         info = json.load(f)
@@ -185,7 +187,7 @@ def shoot(tmp, set_name, name, theme, lang, view, action):
     thumbnails.ThumbnailLookup.start = lambda self, *a, **k: None  # ネットには出ない
     root = tk.Tk()
     app = VRChatWorldLoader(root, paths=DataPaths(data_dir))
-    root.geometry("1280x800+40+40")
+    place(root, 1280, 800)  # 出すモニターは VRCWL_TEST_MONITOR で選べる
     root.attributes("-topmost", True)
 
     def act():

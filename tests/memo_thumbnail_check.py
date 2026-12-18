@@ -26,6 +26,7 @@ from vrcwl.thumbnails import ThumbnailLookup, ThumbnailStore  # noqa: E402
 from vrcwl.ui.graphics import iter_widgets  # noqa: E402
 from vrcwl.ui.tooltip import Tooltip  # noqa: E402
 from vrcwl.utils import fav_key  # noqa: E402
+from tests.monitor import chosen_monitor, place  # noqa: E402
 
 results = []
 
@@ -60,7 +61,7 @@ with open(paths.settings_path, "w", encoding="utf-8") as f:
 root = tk.Tk()
 app = VRChatWorldLoader(root, paths)
 root.attributes("-topmost", True)
-root.geometry("1200x800+40+40")
+place(root, 1200, 800)
 pointer = [0, 0]
 root.winfo_pointerxy = lambda: tuple(pointer)  # マウスの位置はテストで決める
 
@@ -251,8 +252,7 @@ for level in (0, 3):  # 大・一覧
 
 # 画面の下端にかかるカードは、カードのすぐ上に出す
 app._set_view_level(0)
-sh = root.winfo_screenheight()
-root.geometry(f"1200x800+40+{sh - 420}")
+place(root, 1200, 800, dy=chosen_monitor()[3] - 420)  # モニターの下端から 420 上
 pump(800)
 card = cards()[1]
 parts = card_parts(card)
@@ -262,7 +262,7 @@ x, y, w, h = tip_pos()
 check("[位置] 下に入りきらないときはカードのすぐ上", y + h == card.winfo_rooty() - gap and x == card.winfo_rootx(),
       (x, y, w, h, card.winfo_rooty()))
 app.tooltip.hide()
-root.geometry("1200x800+40+40")
+place(root, 1200, 800)
 pump(800)
 
 app._set_view_level(4)

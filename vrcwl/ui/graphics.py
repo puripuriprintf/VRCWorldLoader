@@ -25,6 +25,33 @@ def is_inside(widget, container):
     return w == c or w.startswith(c + ".")
 
 
+def monitor_bounds(root, x, y):
+    """画面座標 (x, y) があるモニター（無ければいちばん近いモニター）の (左, 上, 右, 下)。
+    メインより左や上にあるモニターでは、左や上がマイナスになる。
+    Windows 以外や取得に失敗したときは、メインの画面の大きさを返す。"""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MonitorInfo(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+            user32 = ctypes.windll.user32
+            user32.MonitorFromPoint.restype = ctypes.c_void_p
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            handle = user32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)  # 2 = いちばん近い
+            info = MonitorInfo()
+            info.cbSize = ctypes.sizeof(MonitorInfo)
+            if handle and user32.GetMonitorInfoW(ctypes.c_void_p(handle), ctypes.byref(info)):
+                r = info.rcMonitor
+                return r.left, r.top, r.right, r.bottom
+        except Exception:
+            pass
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
+
 def render_round_rect(w, h, r, fill, outline=None, bw=0, outer="#000000"):
     """4倍で描いて縮小し、滑らかな角丸の画像を作る。角の外側は outer で塗る。"""
     w, h = max(1, int(w)), max(1, int(h))

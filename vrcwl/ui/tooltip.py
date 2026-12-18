@@ -2,7 +2,7 @@
 
 import tkinter as tk
 
-from .graphics import is_inside, iter_widgets
+from .graphics import is_inside, iter_widgets, monitor_bounds
 
 
 class Tooltip:
@@ -138,11 +138,11 @@ class Tooltip:
             left, top = self.root.winfo_pointerxy()
             x, y = left + px(12), top + px(18)
             above = top - h - px(10)
-        # 画面の端からはみ出すなら内側へ寄せる（メインの画面にいるときだけ。他のモニターでは寄せない）
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        if 0 <= left < sw and x + w > sw:
-            x = max(0, sw - w - px(4))
-        if 0 <= top < sh and y + h > sh:
-            y = max(0, above)
+        # モニターの端からはみ出すなら内側へ寄せる（出す元の位置があるモニターの範囲で）
+        mon_l, mon_t, mon_r, mon_b = monitor_bounds(self.root, left, top)
+        if x + w > mon_r:
+            x = max(mon_l, mon_r - w - px(4))
+        if y + h > mon_b:
+            y = max(mon_t, above)
         win.geometry(f"+{x}+{y}")
         self._win = win

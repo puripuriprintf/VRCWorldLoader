@@ -4,7 +4,7 @@ import tkinter as tk
 
 from ..constants import POPUP_KEY
 from ..imaging import Image, ImageTk
-from .graphics import render_popup_shape, round_polygon
+from .graphics import monitor_bounds, render_popup_shape, round_polygon
 
 
 class PopupMenu:
@@ -49,8 +49,13 @@ class PopupMenu:
         width = max([font.measure(t) for t in labels] + [0]) + check_w + text_pad * 2 + pad * 2
         width = max(width, min_width)
         heights = [sep_h if i.get("sep") else row_h for i in items]
-        screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
-        height = min(sum(heights) + pad * 2, int(screen_h * 0.85))
+        # 開く位置があるモニターの範囲に収める（メインより左や上のモニターでも、そのモニターに出す）
+        if anchor is not None:
+            ox, oy = anchor.winfo_rootx(), anchor.winfo_rooty()
+        else:
+            ox, oy = at if at else (0, 0)
+        mon_l, mon_t, mon_r, mon_b = monitor_bounds(root, ox, oy)
+        height = min(sum(heights) + pad * 2, int((mon_b - mon_t) * 0.85))
 
         # スクロール位置の上限（最後の項目が見える先頭位置）
         room, max_start = height - pad * 2, len(items)
@@ -62,15 +67,15 @@ class PopupMenu:
         max_start = min(max_start, len(items) - 1)
 
         if anchor is not None:
-            x = anchor.winfo_rootx()
-            y = anchor.winfo_rooty() + anchor.winfo_height() + px(6)
-            if y + height > screen_h:
-                y = max(0, anchor.winfo_rooty() - height - px(6))
+            x = ox
+            y = oy + anchor.winfo_height() + px(6)
+            if y + height > mon_b:
+                y = max(mon_t, oy - height - px(6))
         else:
-            x, y = at if at else (0, 0)
-            if y + height > screen_h:
-                y = max(0, screen_h - height - 4)
-        x = max(0, min(x, screen_w - width - 4))
+            x, y = ox, oy
+            if y + height > mon_b:
+                y = max(mon_t, mon_b - height - 4)
+        x = max(mon_l, min(x, mon_r - width - 4))
 
         top = tk.Toplevel(root)
         top.withdraw()

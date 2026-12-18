@@ -2,6 +2,8 @@
 
 import tkinter as tk
 
+from .graphics import monitor_bounds
+
 
 class MemoDialog:
     """メモの入力画面。保存すると on_save(文字) を呼ぶ（空なら削除の意味）。
@@ -62,7 +64,12 @@ class MemoDialog:
         w, h = win.winfo_reqwidth(), win.winfo_reqheight()
         x = root.winfo_rootx() + (root.winfo_width() - w) // 2
         y = root.winfo_rooty() + (root.winfo_height() - h) // 3
-        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        # アプリのあるモニターの中に収める（メインより左や上のモニターでも、そのモニターに出す）
+        mon_l, mon_t, mon_r, mon_b = monitor_bounds(root, root.winfo_rootx() + root.winfo_width() // 2,
+                                                    root.winfo_rooty() + root.winfo_height() // 2)
+        x = max(mon_l, min(x, mon_r - w))
+        y = max(mon_t, min(y, mon_b - h))
+        win.geometry(f"+{x}+{y}")
 
     def _on_ctrl_return(self, _event):
         self._save()

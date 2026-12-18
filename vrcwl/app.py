@@ -274,8 +274,12 @@ class VRChatWorldLoader:
         tk.Label(status_row, text=self.t("credit"), bg=T["PANEL"], fg=T["MUTED"],
                  font=ui.font(8, False)).pack(side="right", padx=(px(12), px(6)))
         self.status = tk.Label(status_row, text=self.status_text, bg=T["PANEL"],
-                               fg=T["ACCENT_2"], font=ui.font(9, False), anchor="w")
+                               fg=T["ACCENT_2"], font=ui.font(9, False), anchor="w",
+                               justify="left")
         self.status.pack(side="left", fill="x", expand=True, padx=(px(6), 0))
+        # 長い文（VRC Search の注意書きなど）は、幅に収まらなければ折り返す
+        self.status.bind("<Configure>", lambda e: e.widget.configure(
+            wraplength=max(1, e.width - px(4))))
 
     def _layout_bottom(self, width):
         need = self.bt_mode.winfo_reqwidth() + self.bt_prof.winfo_reqwidth() + self.ui.px(30)
@@ -627,9 +631,13 @@ class VRChatWorldLoader:
         self._set_status(status(len(self.library.worlds)) if status else self.t("status_hint"))
         self.thumb_lookup.start(
             self.library.worlds,
-            on_start=lambda n: self._set_status(self.t("status_api_searching", n=n)),
+            on_start=lambda n: self._set_api_status("status_api_searching", n=n),
             on_found=lambda: self._on_thumbnail_found(),
-            on_finish=lambda found: self._set_status(self.t("status_api_done", found=found)))
+            on_finish=lambda found: self._set_api_status("status_api_done", found=found))
+
+    def _set_api_status(self, key, **kwargs):
+        """VRC Search を使っている間・使った後のステータス。注意書きを続けて出す。"""
+        self._set_status(self.t(key, **kwargs) + "  " + self.t("status_api_note"))
 
     def _on_thumbnail_found(self):
         self.gallery.images.clear()
@@ -743,9 +751,9 @@ class VRChatWorldLoader:
         self._set_status(self.t("status_thumb_refetch", name=name))
         self.thumb_lookup.start(
             [world_path],
-            on_start=lambda n: self._set_status(self.t("status_api_searching", n=n)),
+            on_start=lambda n: self._set_api_status("status_api_searching", n=n),
             on_found=lambda: self._on_thumbnail_found(),
-            on_finish=lambda found: self._set_status(self.t("status_api_done", found=found)))
+            on_finish=lambda found: self._set_api_status("status_api_done", found=found))
 
     def reveal_world(self, world_path):
         try:

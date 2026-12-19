@@ -171,6 +171,7 @@ def shoot(tmp, set_name, name, theme, lang, view, action):
     from PIL import ImageGrab
     from vrcwl import thumbnails
     from vrcwl.app import VRChatWorldLoader
+    from vrcwl.constants import SETTINGS_FORMAT
     from vrcwl.paths import DataPaths
     from tests.monitor import place
 
@@ -179,14 +180,23 @@ def shoot(tmp, set_name, name, theme, lang, view, action):
     data_dir = os.path.join(tmp, f"data-{set_name}-{name}")
     os.makedirs(data_dir)
     with open(os.path.join(data_dir, "VRCWorldLoader_settings.json"), "w", encoding="utf-8") as f:
-        json.dump({"search_dir": info["worlds_dir"], "game_exe": info["exe"],
-                   "language": lang, "theme": theme,
+        # お気に入り・最終起動日時は、ワールドごとの記録（設定の形式 2）にして渡す
+        worlds = {}
+        for key in set(info["favorites"]) | set(info["launched"]):
+            rec = {"path": key}
+            if key in info["favorites"]:
+                rec["favorite"] = True
+            if key in info["launched"]:
+                rec["last_launched"] = info["launched"][key]
+            worlds[f"w{len(worlds)}"] = rec
+        json.dump({"format": SETTINGS_FORMAT, "search_dirs": [info["worlds_dir"]],
+                   "game_exe": info["exe"], "language": lang, "theme": theme,
                    "view_level": view, "window_size": "1280x800", "sort_key": "name",
-                   "favorites": info["favorites"], "last_launched": info["launched"]}, f)
+                   "worlds": worlds}, f)
 
     thumbnails.ThumbnailLookup.start = lambda self, *a, **k: None  # ネットには出ない
     root = tk.Tk()
-    app = VRChatWorldLoader(root, paths=DataPaths(data_dir))
+    app = VRChatWorldLoader(root, paths=DataPaths(data_dir), check_updates=False)
     place(root, 1280, 800)  # 出すモニターは VRCWL_TEST_MONITOR で選べる
     root.attributes("-topmost", True)
 

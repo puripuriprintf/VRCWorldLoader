@@ -8,7 +8,9 @@ A Windows app that lists the VRChat world files (`.vrcw`) on your PC and opens t
 
 ## Features
 
-- Lists every `.vrcw` file in a folder you choose, including subfolders. The reload button (or F5) reads the folder again
+- Lists every `.vrcw` file in the folders you add (as many as you like), including subfolders. The reload button (or F5) reads them again
+- Drag and drop: drop a world file onto the window to launch it right away, or drop a folder to add it to the search folders. While you drag, the window shows what will happen (launch, add, or can't drop)
+- Moving or renaming a world file keeps its favorite, memo, last launched date and the thumbnail you set (the app recognizes worlds by their file contents and world ID)
 - Search by world name and memo. Separate words with spaces to find worlds that contain all of them. Case and full-width/half-width characters are ignored
 - Views: icons (large, medium, small), list, and details. Ctrl+scroll also switches the view
 - Sorting by name, date added, date modified, size or last launched. Favorites always stay at the top
@@ -18,6 +20,7 @@ A Windows app that lists the VRChat world files (`.vrcw`) on your PC and opens t
 - Launch in VR or desktop mode, with profile 0 to 5
 - Resolution, fullscreen, monitor and window position at launch (written to the registry just before VRChat starts)
 - Extra launch arguments, 8 themes, UI size, and display language (English, 日本語, 한국어)
+- Update notifications: when a new version is out, a notice appears at the bottom right when the app starts. Click it to open the download page. You can turn this off in the settings
 
 ### Keyboard shortcuts
 
@@ -56,7 +59,7 @@ Get the latest version from [Releases](https://github.com/puripuriprintf/VRCWorl
 
 ## Getting started
 
-On first launch, click the settings button (⚙) at the top right. Set the folder to search for world files and the location of `VRChat.exe`.
+On first launch, click the settings button (⚙) at the top right. Set the folder to search for world files and the location of `VRChat.exe`. You can also add a folder by dropping it onto the window.
 
 ## Running from source
 
@@ -94,13 +97,29 @@ To regenerate the screenshots, run `python tools/make_screenshots.py`. Don't pla
 
 ## Tests
 
+Run the tests through `tests/run.py`. They don't touch your own settings or VRChat, and don't use the network.
+
 ```
-python tests/full_check.py
-python tests/memo_thumbnail_check.py
-python tests/search_keys_check.py
+python tests/run.py                  only the tests that don't open any windows (about 2 seconds)
+python tests/run.py memo launch      those, plus the window tests for the features you name
+python tests/run.py --changed        those, plus the features touched by changes not yet committed
+python tests/run.py --all            everything (about a minute and a half)
+python tests/run.py --list           the features, and which files belong to each
 ```
 
-These tests open the real app and operate it. They don't touch your own settings or VRChat. Don't place other windows over the app while they run.
+The tests come in three kinds.
+
+| Folder | Kind | What it covers |
+|---|---|---|
+| `tests/unit/` | Unit tests | Code that uses no files and no windows (search matching, launch arguments, text, themes, update checks) |
+| `tests/integration/` | Integration tests | Code that uses temporary folders, a test registry key or the drag-and-drop COM interfaces (settings, world records, thumbnails and more). No windows open |
+| `tests/system/` | System tests | Start the real app and operate it. Each file covers one feature and also runs on its own, for example `python tests/system/memo.py` |
+
+The tests that don't open windows are fast, so they always all run. Window tests are chosen by feature. The mapping between features and files is the `FEATURES` table in `tests/run.py`.
+
+While window tests run, don't place other windows over the app or move the mouse.
+
+Window tests move on as soon as the work the app has scheduled (animations and so on) is done, and they shorten the delay before tooltips appear. To check that a failure isn't caused by moving on too early, set the environment variable `VRCWL_TEST_SLOW=1`. The tests then wait the full fixed time at every step, as they used to.
 
 The window opens on the main monitor. To use another monitor, set the environment variable `VRCWL_TEST_MONITOR` to the Windows display number (`2` for `\\.\DISPLAY2`). This also applies to taking screenshots with `tools/make_screenshots.py`.
 
@@ -113,6 +132,8 @@ set VRCWL_TEST_MONITOR=2        # Command Prompt
 
 Settings and the thumbnail cache are saved in `Documents\VRCWorldLoader`. If that folder can't be written to, they are saved next to the app.
 
+The settings file format changed in 1.2.0. Settings from 1.1.0 or earlier are converted once, the first time the app starts, and the original file is kept in the same folder as `VRCWorldLoader_settings.v1-backup.json`. To go back to an older version, rename that file to `VRCWorldLoader_settings.json`.
+
 ## Project layout
 
 | File | Contents |
@@ -121,14 +142,19 @@ Settings and the thumbnail cache are saved in `Documents\VRCWorldLoader`. If tha
 | `README.md` | Japanese README |
 | `build.py` | Builds the release ZIP and EXE |
 | `tools/make_screenshots.py` | Takes the README screenshots |
-| `tests/` | Tests (`monitor.py` chooses the monitor the test window opens on) |
+| `tests/run.py` | Entry point for the tests (choose features to run) |
+| `tests/unit/`, `tests/integration/`, `tests/system/` | Unit, integration and system tests |
+| `tests/monitor.py` | Chooses the monitor the test window opens on |
+| `tests/tk_wait.py` | How the tests that open the app wait (they move on once scheduled work is done) |
 | `docs/images/` | Screenshots (`en/` holds the English ones) |
 | `vrcwl/app.py` | Main window: builds the screen and connects the features |
-| `vrcwl/settings.py` | Loading and saving settings |
+| `vrcwl/settings.py` | Loading and saving settings, including converting the old format |
+| `vrcwl/records.py` | Per-world records (favorites, memos, last launched) and tracking moved or renamed files |
+| `vrcwl/updates.py` | Update notifications (checks the latest release on GitHub) |
 | `vrcwl/paths.py` | Decides where data is stored |
 | `vrcwl/library.py` | Finding and sorting world files |
 | `vrcwl/thumbnails.py` | Finding and caching thumbnails |
 | `vrcwl/vrchat.py` | Launching VRChat and writing the resolution |
 | `vrcwl/i18n.py`, `strings.py` | Translated strings |
 | `vrcwl/themes.py`, `icons.py`, `constants.py` | Themes, icons and constants |
-| `vrcwl/ui/` | UI parts: rounded widgets, popup menu, settings panel, world views, memo editor, tooltip |
+| `vrcwl/ui/` | UI parts: rounded widgets, popup menu, settings panel, world views, memo editor, tooltip, drag and drop |

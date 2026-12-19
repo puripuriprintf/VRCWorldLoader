@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from ..constants import ICON_CONFIG
 from ..imaging import Image, ImageDraw, ImageFont, ImageTk
-from ..utils import ellipsize, fav_key, fmt_size, fmt_time, world_stem
+from ..utils import ellipsize, fmt_size, fmt_time, world_stem
 from .graphics import iter_widgets
 from .widgets import EllipsisLabel, RoundButton, RoundCard
 
@@ -521,7 +521,7 @@ class WorldTable:
                 fmt_time(ctime),
                 fmt_time(mtime),
                 fmt_size(size),
-                fmt_time(app.settings.last_launched.get(fav_key(path), 0)),
+                fmt_time(app.last_launched(path)),
             )
             tags = ["odd" if i % 2 else "even"]
             if is_fav:

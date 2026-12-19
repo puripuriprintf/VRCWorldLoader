@@ -1,7 +1,8 @@
 """テーマ（配色）の定義。各テーマは色名→カラーコードの辞書。"""
 
-THEME_ORDER = ["material_light", "material_dark", "dark_purple", "dark_ocean",
-               "dark_forest", "light_cool", "light_warm", "light_mint"]
+# 設定の「外観」での並び順：ライトテーマを先に、ダークテーマを後に
+THEME_ORDER = ["material_light", "light_cool", "light_warm", "light_mint",
+               "material_dark", "dark_purple", "dark_ocean", "dark_forest"]
 THEMES = {
     # 画像のライトテーマ（Material You 風ブルー）
     "material_light": dict(
@@ -62,3 +63,10 @@ THEMES = {
         BTN="#dcefea", BTN_HOVER="#c8e4dd", SEL="#d0efe9", SEL_TEXT="#00352f",
         DANGER="#dc2626"),
 }
+
+
+def is_light_theme(theme_id):
+    """背景が明るいテーマ（ライトテーマ）か。背景色の明るさで決める。"""
+    bg = THEMES[theme_id]["BG"].lstrip("#")
+    r, g, b = (int(bg[i:i + 2], 16) for i in (0, 2, 4))
+    return 0.299 * r + 0.587 * g + 0.114 * b > 128

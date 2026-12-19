@@ -13,7 +13,7 @@ from io import BytesIO
 from .constants import (API_MIN_INTERVAL, API_MISS_RETRY_SECONDS, CUSTOM_THUMB_MAX,
                         IMAGE_EXTENSIONS, VRC_SEARCH_API, VRC_SEARCH_USER_AGENT)
 from .imaging import Image
-from .utils import world_stem
+from .utils import world_id_from_path, world_stem
 
 
 MISSES_NAME = "api_misses.json"  # VRC Search で見つからなかったワールドの記録（キャッシュ内）
@@ -139,6 +139,23 @@ class ThumbnailStore:
             pass
         self.clear_missed(world_path)
 
+    def follow_move(self, old_path, new_path):
+        """ワールドファイルの移動・名前の変更に、キャッシュの画像と記録を付いていかせる
+        （画像はファイル名で保存しているため）。移動先に画像があればそちらを残す。"""
+        for cache_path in (self.custom_cache_path, self.api_cache_path):
+            src, dst = cache_path(old_path), cache_path(new_path)
+            if src == dst or not os.path.isfile(src) or os.path.exists(dst):
+                continue
+            try:
+                os.replace(src, dst)
+            except OSError:
+                pass
+        with self._lock:
+            old_key, new_key = self._safe_cache_name(old_path), self._safe_cache_name(new_path)
+            if old_key != new_key and old_key in self._misses and new_key not in self._misses:
+                self._misses[new_key] = self._misses.pop(old_key)
+                self._save_misses()
+
     # ---- 右クリックで設定する画像 ----------------------------------------
     def save_custom(self, world_path, image_path):
         """画像を 16:9 の枠の縦と横の両方が埋まるまで（縦横比は保ったまま）拡大・縮小し、
@@ -166,24 +183,7 @@ class ThumbnailStore:
     @staticmethod
     def world_id_from_path(world_path):
         """ファイル名または同名JSONからwrld_...を探す。"""
-        name = os.path.basename(world_path)
-        match = re.search(r"(wrld_[0-9a-fA-F-]{8,})", name)
-        if match:
-            return match.group(1)
-
-        stem = os.path.splitext(world_path)[0]
-        for json_path in (stem + ".json", stem + ".vrcw.json"):
-            if os.path.isfile(json_path):
-                try:
-                    with open(json_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    for key in ("id", "world_id", "worldId"):
-                        value = data.get(key)
-                        if isinstance(value, str) and value.startswith("wrld_"):
-                            return value
-                except Exception:
-                    pass
-        return None
+        return world_id_from_path(world_path)
 
     def fetch_from_api(self, world_path):
         """VRC SearchでIDまたはファイル名から公開ワールドを検索し、画像をキャッシュ。

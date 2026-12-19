@@ -2,8 +2,8 @@
 
 import os
 import sys
-import time
 import tkinter as tk
+import webbrowser
 from tkinter import filedialog, messagebox
 
 from .constants import (APP_NAME, APP_USER_MODEL_ID, IMAGE_EXTENSIONS, SORT_KEYS,
@@ -13,8 +13,10 @@ from .icons import ICON_B64
 from .imaging import Image
 from .library import WorldLibrary
 from .paths import DataPaths
-from .settings import AppSettings
+from .settings import AppSettings, clean_dirs
 from .thumbnails import ThumbnailLookup, ThumbnailStore
+from .ui.dragdrop import classify_paths, enable_file_drop
+from .ui.graphics import round_polygon
 from .ui.graphics import is_inside
 from .ui.kit import UiKit
 from .ui.memo_dialog import MemoDialog
@@ -23,6 +25,7 @@ from .ui.settings_panel import SettingsPanel
 from .ui.tooltip import Tooltip
 from .ui.widgets import RoundCard, RoundField
 from .ui.world_views import WorldGallery, WorldTable
+from .updates import RELEASE_PAGE_PREFIX, check_in_background
 from .utils import fav_key, reveal_in_explorer, search_terms, world_matches, world_stem
 from .vrchat import VRChatLauncher, apply_resolution_to_registry, is_vrchat_running
 
@@ -30,7 +33,8 @@ from .vrchat import VRChatLauncher, apply_resolution_to_registry, is_vrchat_runn
 class VRChatWorldLoader:
     """アプリ本体。設定・ワールド一覧・サムネイル・画面の各部品をまとめて動かす。"""
 
-    def __init__(self, root, paths=None):
+    def __init__(self, root, paths=None, check_updates=None):
+        """check_updates=False で更新の確認をしない（テスト用。None なら設定に従う）。"""
         self.root = root
         self.root.title(APP_NAME)
         self.root.minsize(900, 560)
@@ -62,6 +66,9 @@ class VRChatWorldLoader:
         self.selected = None       # 選択中のワールド（クリック・キーボードで選ぶ）
         self.visible_items = []    # いま並んでいるワールド（検索で絞り込んだ後）
         self.search_entry = None
+        self.update_info = None    # 新しいバージョンがあれば (バージョン, ページの URL)
+        self.update_label = None
+        self._notice = False       # 移動の引き継ぎなどのお知らせを出している
         self._scroll_to_top = False  # 次の表示で一番上へ戻す（検索の文字を変えたとき）
         # 検索の文字（保存しない）。画面を作り直しても残るよう、ここで1つだけ作る
         self.filter_var = tk.StringVar(master=root)
@@ -71,10 +78,20 @@ class VRChatWorldLoader:
         self._bind_keys()
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        notices = []
+        if self.settings.migrated:  # 1.1.0 までの設定から乗り換えた（このあと一度だけ保存する）
+            notices.append(self.t("status_migrated",
+                                  name=os.path.basename(self.settings.backup_path)))
         self.save_settings()
-        self.scan_worlds()
+        self.scan_worlds(notices=notices)
         if self.paths.fallback:
             self._set_status(self.t("status_fallback"))
+        self.drop_overlay = None   # ドラッグ中に出す「ここにドロップ」の表示
+        self.file_drop = enable_file_drop(self.root, lambda p: self.handle_drop(p),
+                                          lambda p: self.show_drop_hint(p))
+        self.drop_hwnd = self.file_drop.hwnd if self.file_drop else None
+        if check_updates if check_updates is not None else self.settings.check_updates:
+            self.root.after(1500, self.check_for_updates)
 
     def t(self, key, **kwargs):
         return self.translator.t(key, **kwargs)
@@ -273,6 +290,12 @@ class VRChatWorldLoader:
         status_row.pack(fill="x", pady=(px(6), 0))
         tk.Label(status_row, text=self.t("credit"), bg=T["PANEL"], fg=T["MUTED"],
                  font=ui.font(8, False)).pack(side="right", padx=(px(12), px(6)))
+        # 新しいバージョンのお知らせ（クリックでダウンロードのページを開く）
+        self.update_label = tk.Label(status_row, text="", bg=T["PANEL"], fg=T["ACCENT"],
+                                     font=ui.font(9, True), cursor="hand2")
+        self.update_label.bind("<Button-1>", lambda _e: self.open_update_page())
+        self.tooltip.attach(self.update_label, lambda: self.t("update_tip"))
+        self._show_update_notice()
         self.status = tk.Label(status_row, text=self.status_text, bg=T["PANEL"],
                                fg=T["ACCENT_2"], font=ui.font(9, False), anchor="w",
                                justify="left")
@@ -317,6 +340,158 @@ class VRChatWorldLoader:
         self._update_count()
         self.render()
         self.settings_panel.rebuild()
+
+    # ---- 更新のお知らせ --------------------------------------------
+    def check_for_updates(self):
+        """裏で GitHub の最新リリースを確かめる。新しければ画面の下にお知らせを出す。"""
+        check_in_background(self._on_update_found, lambda fn: self.root.after(0, fn))
+
+    def _on_update_found(self, version, url):
+        self.update_info = (version, url)
+        self._show_update_notice()
+
+    def _show_update_notice(self):
+        label = self.update_label
+        if label is None:
+            return
+        try:
+            if self.update_info is None:
+                label.pack_forget()
+            else:
+                label.configure(text="⬆ " + self.t("update_available", version=self.update_info[0]))
+                label.pack(side="right", padx=(self.ui.px(12), 0))
+        except tk.TclError:
+            pass
+
+    def open_update_page(self):
+        if self.update_info is not None and self.update_info[1].startswith(RELEASE_PAGE_PREFIX):
+            webbrowser.open(self.update_info[1])
+
+    # ---- 検索フォルダー / ドラッグ＆ドロップ ----------------------------
+    def add_search_dir(self, folder):
+        """検索フォルダーを追加して読み込み直す。すでに探す対象なら False。"""
+        folder = os.path.normpath(folder)
+        # 同じフォルダーか、登録済みのフォルダーの中（サブフォルダーも探すので、もう入っている）
+        if self._folder_covered(folder):
+            self._set_status(self.t("status_folder_exists", name=folder))
+            return False
+        self.settings.search_dirs = clean_dirs(self.settings.search_dirs + [folder])
+        self.scan_worlds(notices=[self.t("status_folder_added", name=folder)])
+        self.settings_panel.refresh_general()
+        return True
+
+    def remove_search_dir(self, folder):
+        """検索フォルダーから外す（最後の 1 つは外さない）。"""
+        dirs = [d for d in self.settings.search_dirs if fav_key(d) != fav_key(folder)]
+        if not dirs or len(dirs) == len(self.settings.search_dirs):
+            return False
+        self.settings.search_dirs = dirs
+        self.scan_worlds(notices=[self.t("status_folder_removed", name=folder)])
+        self.settings_panel.refresh_general()
+        return True
+
+    def _folder_covered(self, folder):
+        """folder が検索フォルダーか、その中のフォルダーか（もう探す対象になっている）。"""
+        key = fav_key(os.path.normpath(folder))
+        return any(key == fav_key(d) or key.startswith(fav_key(d).rstrip("\\/") + os.sep)
+                   for d in self.settings.search_dirs)
+
+    def drop_plan(self, paths):
+        """ドロップしたら何が起きるか：(落とせるか, 見出し, 説明の行のリスト)。"""
+        worlds, folders = classify_paths(paths)
+
+        def names(items, key):
+            lines = [self.t(key, name=os.path.basename(p.rstrip("\\/")) or p) for p in items[:3]]
+            if len(items) > 3:
+                lines.append(self.t("drop_more", n=len(items) - 3))
+            return lines
+
+        lines = []
+        if len(worlds) == 1:
+            lines += names(worlds, "drop_launch")
+        lines += names([f for f in folders if not self._folder_covered(f)], "drop_add_folder")
+        lines += names([f for f in folders if self._folder_covered(f)], "drop_folder_exists")
+        if folders or len(worlds) == 1:
+            if len(worlds) > 1:
+                lines.append(self.t("status_drop_one"))
+            return True, self.t("drop_title"), lines
+        reason = "status_drop_one" if len(worlds) > 1 else "status_drop_unsupported"
+        return False, self.t("drop_refused"), [self.t(reason)]
+
+    def show_drop_hint(self, paths):
+        """ドラッグがウィンドウに入ったら（paths）「ここにドロップ」を出し、出たら（None）消す。"""
+        if self.drop_overlay is not None:
+            try:
+                self.drop_overlay.destroy()
+            except tk.TclError:
+                pass
+            self.drop_overlay = None
+        if paths is None:
+            return
+        self.popup.close()
+        self.tooltip.hide()
+        ok, title, lines = self.drop_plan(paths)
+        ui = self.ui
+        T, px = ui.T, ui.px
+        canvas = tk.Canvas(self.root, bg=T["BG"], highlightthickness=0, bd=0)
+        canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        tk.Misc.lift(canvas)  # Canvas.lift は図形を上げる処理なので、部品としての lift を呼ぶ
+        self.drop_overlay = canvas
+
+        def draw(_e=None):
+            canvas.delete("all")
+            w, h = canvas.winfo_width(), canvas.winfo_height()
+            m = px(16)
+            color = T["ACCENT"] if ok else T["MUTED"]
+            # 点線の角丸の枠（落とせるときは選択色で塗る）
+            round_polygon(canvas, m, m, w - m, h - m, px(28),
+                          fill=T["SEL"] if ok else T["PANEL"], outline=color,
+                          width=max(2, px(3)), dash=(px(10), px(8)))
+            cx, cy = w // 2, h // 2 - px(40)
+            # 下向きの矢印（落とせないときは斜線入りの丸）
+            if ok:
+                canvas.create_line(cx, cy - px(46), cx, cy + px(10), fill=color,
+                                   width=px(8), capstyle="round")
+                canvas.create_line(cx - px(26), cy - px(14), cx, cy + px(12), cx + px(26),
+                                   cy - px(14), fill=color, width=px(8), capstyle="round",
+                                   joinstyle="round")
+                canvas.create_line(cx - px(40), cy + px(30), cx + px(40), cy + px(30),
+                                   fill=color, width=px(8), capstyle="round")
+            else:
+                r = px(32)
+                canvas.create_oval(cx - r, cy - r - px(8), cx + r, cy + r - px(8),
+                                   outline=color, width=px(6))
+                canvas.create_line(cx - r * 0.7, cy + r * 0.7 - px(8), cx + r * 0.7,
+                                   cy - r * 0.7 - px(8), fill=color, width=px(6))
+            text_fg = T["SEL_TEXT"] if ok else T["TEXT"]
+            y = cy + px(66)
+            canvas.create_text(cx, y, text=title, fill=text_fg, font=ui.font(18, True))
+            y += px(40)
+            for line in lines:
+                canvas.create_text(cx, y, text=line, fill=text_fg if ok else T["MUTED"],
+                                   font=ui.font(11, False), width=max(px(100), w - 6 * m))
+                y += px(28)
+
+        canvas.bind("<Configure>", draw)
+        draw()
+
+    def handle_drop(self, paths):
+        """ウィンドウにドロップされたもの：フォルダーは検索フォルダーに加え、
+        ワールドファイル（1 つ）は起動する。"""
+        self.show_drop_hint(None)
+        self.popup.close()
+        self.tooltip.hide()
+        worlds, folders = classify_paths(paths)
+        for folder in folders:
+            self.add_search_dir(folder)
+        if len(worlds) == 1:
+            if worlds[0] in self.library.meta and worlds[0] in self.visible_items:
+                self.select_world(worlds[0], see=True)
+            self.launch_world(worlds[0])
+        elif len(worlds) > 1:
+            self._set_status(self.t("status_drop_one"))
+        elif not folders:
+            self._set_status(self.t("status_drop_unsupported"))
 
     def _update_count(self):
         if self.library.folder_missing:
@@ -521,20 +696,20 @@ class VRChatWorldLoader:
 
     # ---- お気に入り ------------------------------------------------
     def is_favorite(self, path):
-        return fav_key(path) in self.settings.favorites
+        return self.settings.worlds.is_favorite(path)
 
     def toggle_favorite(self, path):
-        key = fav_key(path)
-        if key in self.settings.favorites:
-            self.settings.favorites.discard(key)
-        else:
-            self.settings.favorites.add(key)
+        worlds = self.settings.worlds
+        worlds.set_favorite(path, not worlds.is_favorite(path))
         self.save_settings()
         self.schedule_render(0)
 
     # ---- メモ ------------------------------------------------------
     def get_memo(self, path):
-        return self.settings.memos.get(fav_key(path), "")
+        return self.settings.worlds.memo(path)
+
+    def last_launched(self, path):
+        return self.settings.worlds.last_launched(path)
 
     def edit_memo(self, path):
         MemoDialog(self.ui, self.root, world_stem(path), self.get_memo(path),
@@ -542,14 +717,13 @@ class VRChatWorldLoader:
 
     def set_memo(self, path, text):
         """メモを保存する。空なら削除。"""
-        key, text = fav_key(path), (text or "").strip()
-        if text == self.settings.memos.get(key, ""):
+        text = (text or "").strip()
+        if text == self.get_memo(path):
             return
+        self.settings.worlds.set_memo(path, text)
         if text:
-            self.settings.memos[key] = text
             self._set_status(self.t("status_memo_set", name=world_stem(path)))
         else:
-            self.settings.memos.pop(key, None)
             self._set_status(self.t("status_memo_removed", name=world_stem(path)))
         self.save_settings()
         self.schedule_render(0)
@@ -617,18 +791,34 @@ class VRChatWorldLoader:
         return "break"
 
     # ---- ワールドの検索と表示 ---------------------------------------
-    def scan_worlds(self, status=None):
-        """検索フォルダーを読み込む。status(件数) を渡すと、読み込んだ後のステータスにする。"""
-        folder = self.settings.search_dir.strip()
-        self.save_settings()
+    def scan_worlds(self, status=None, notices=None):
+        """検索フォルダーを読み込む。status(件数) を渡すと、読み込んだ後のステータスにする。
+        notices（お知らせの文のリスト）があれば、ステータスにはそれを優先して出す。
+
+        読み込んだら記録と照らし合わせ、移動・名前の変更をしたワールドに、お気に入り・
+        メモ・最終起動日時・設定したサムネイルを付け替える。"""
+        notices = list(notices or [])
         self.gallery.images.clear()
-        if not self.library.scan(folder):
-            self.render()
-            return
+        found = self.library.scan(self.settings.search_dirs)
+        moves = self.settings.worlds.reconcile(self.library.worlds)
+        for old_path, new_path in moves:
+            self.thumbnails.follow_move(old_path, new_path)
+        if moves:
+            notices.append(self.t("status_moved", n=len(moves)))
+        if self.library.missing_folders and found:
+            notices.append(self.t("status_some_missing",
+                                  names=", ".join(self.library.missing_folders)))
+        self.save_settings()
         if self.selected not in self.library.meta:
             self.selected = None
         self.render()
-        self._set_status(status(len(self.library.worlds)) if status else self.t("status_hint"))
+        self._notice = bool(notices)
+        if notices:
+            self._set_status("  ".join(notices))
+        if not found:
+            return
+        if not notices:
+            self._set_status(status(len(self.library.worlds)) if status else self.t("status_hint"))
         self.thumb_lookup.start(
             self.library.worlds,
             on_start=lambda n: self._set_api_status("status_api_searching", n=n),
@@ -636,7 +826,12 @@ class VRChatWorldLoader:
             on_finish=lambda found: self._set_api_status("status_api_done", found=found))
 
     def _set_api_status(self, key, **kwargs):
-        """VRC Search を使っている間・使った後のステータス。注意書きを続けて出す。"""
+        """VRC Search を使っている間・使った後のステータス。注意書きを続けて出す。
+        読み込んだときのお知らせ（移動の引き継ぎなど）を出している間は、検索中の表示で
+        上書きしない（検索が終わったら、終わった表示にする）。"""
+        if self._notice and key == "status_api_searching":
+            return
+        self._notice = False
         self._set_status(self.t(key, **kwargs) + "  " + self.t("status_api_note"))
 
     def _on_thumbnail_found(self):
@@ -672,7 +867,7 @@ class VRChatWorldLoader:
         settings = self.settings
         level_key = VIEW_LEVELS[settings.view_level]
         items = self.filtered(self.library.sorted(settings.sort_key, settings.sort_desc,
-                                                  settings.favorites, settings.last_launched))
+                                                  self.is_favorite, self.last_launched))
         self.visible_items = items
         keep_scroll = not self._scroll_to_top
         self._scroll_to_top = False
@@ -784,7 +979,7 @@ class VRChatWorldLoader:
             messagebox.showerror(self.t("err_launch_title"), str(exc), parent=self.root)
             return
 
-        settings.last_launched[fav_key(world_path)] = time.time()
+        settings.worlds.mark_launched(world_path)
         self.save_settings()
         mode_text = self.t("mode_desktop_short" if mode_key == "desktop" else "mode_vr_short")
         status = self.t("status_launched", name=os.path.basename(world_path),

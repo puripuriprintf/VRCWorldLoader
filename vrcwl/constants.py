@@ -10,12 +10,16 @@ IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 VRC_SEARCH_API = "https://search.vrcwwt.com/api"
 VRC_SEARCH_HOME = "https://search.vrcwwt.com/"
 VRC_SEARCH_USER_AGENT = "VRCWorldLoader/1.0 (+mailto:wagyupu@pngk.uk)"
+GITHUB_RELEASES_URL = "https://github.com/puripuriprintf/VRCWorldLoader/releases"
+GITHUB_LATEST_API = "https://api.github.com/repos/puripuriprintf/VRCWorldLoader/releases/latest"
 API_MIN_INTERVAL = 12.5  # VRC Search API: max 5 requests/minute
 API_MISS_RETRY_SECONDS = 7 * 24 * 60 * 60  # 見つからなかったワールドは 7 日間探し直さない
 CUSTOM_THUMB_MAX = 640  # 設定したサムネイルの保存幅（高さは 16:9 で 360）
 
 # ---- 保存ファイル名 -------------------------------------------------
 SETTINGS_NAME = "VRCWorldLoader_settings.json"
+SETTINGS_FORMAT = 2  # 設定ファイルの形式（1.2.0 から 2。1.1.0 までは番号なし）
+SETTINGS_BACKUP_NAME = "VRCWorldLoader_settings.v1-backup.json"  # 乗り換え前の設定
 CACHE_NAME = "thumbnail_cache"
 
 # ---- UIの大きさ（ボタン・文字・余白に掛ける倍率） ---------------------

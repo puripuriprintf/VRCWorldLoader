@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 
 from ..constants import RES_MODES, RESOLUTION_PRESETS, SETTINGS_TABS, UI_SIZE_ORDER
 from ..i18n import LANG_NAMES, LANG_ORDER
-from ..themes import THEME_ORDER, THEMES
+from ..themes import THEME_ORDER, THEMES, is_light_theme
 from .graphics import is_inside, iter_widgets, set_redraw
 from .widgets import RoundCard
 
@@ -35,6 +35,7 @@ class SettingsPanel:
         self._measured_w = 1
         self._closing = None       # 閉じるアニメーション中の古いパネル
         self._content_w = 1        # 中身の基準の幅（説明文の折り返しなど）
+        self.folder_remove_buttons = []
 
     # ---- 開く / 閉じる ------------------------------------------------------
     @property
@@ -174,6 +175,13 @@ class SettingsPanel:
             t = min(1.0, (time.perf_counter() - start) / duration)
             ease = 1 - (1 - t) ** 3  # ease-out
             self._place(win, width, ease if opening else 1.0 - ease)
+            if not opening:
+                # 閉じるときは、パネルが抜けた所をすぐ描き直す。任せておくと、動いている間は
+                # 下の画面の描き直しが回らず、パネルの残像が何枚も残って見える
+                try:
+                    self.root.update()
+                except tk.TclError:
+                    return
             if t < 1.0:
                 self.root.after(10, step)
             elif on_done:
@@ -342,29 +350,8 @@ class SettingsPanel:
         settings = app.settings
         T, px = ui.T, ui.px
 
-        def commit_dir(new_dir):
-            if new_dir != settings.search_dir.strip():
-                settings.search_dir = new_dir
-                app.save_settings()
-                app.scan_worlds()
-
-        dir_var = tk.StringVar(value=settings.search_dir)
         self._heading(body, ui.t("folder_title"), ui.t("folder_hint"))
-        dir_row = tk.Frame(body, bg=T["BG"])
-        dir_row.pack(fill="x")
-        dir_field, dir_commit = self._entry(dir_row, dir_var, validator=os.path.isdir,
-                                            on_commit=commit_dir)
-        dir_field.pack(side="left", fill="x", expand=True)
-
-        def browse_dir():
-            folder = filedialog.askdirectory(parent=self.root,
-                                             title=ui.t("dlg_select_folder"))
-            if folder:
-                dir_var.set(folder)
-                dir_commit(True)
-
-        ui.make_button(dir_row, ui.t("browse"), browse_dir, kind="secondary",
-                       size=10, padx=18, pady=10).pack(side="left", padx=(px(10), 0))
+        self._folder_list(body)
 
         def exe_valid(value):
             return os.path.isfile(value.strip().strip('"'))
@@ -404,6 +391,55 @@ class SettingsPanel:
         self._heading(body, ui.t("args_title"), ui.t("args_hint"))
         args_field, _args_commit = self._entry(body, args_var, on_commit=commit_args)
         args_field.pack(fill="x")
+
+        # 更新のお知らせ（起動したときに GitHub で新しいバージョンを確かめる）
+        def set_check_updates(value):
+            settings.check_updates = bool(value)
+            app.save_settings()
+
+        self._heading(body, ui.t("updates_title"), ui.t("updates_hint"))
+        ui.make_toggle(body, settings.check_updates, set_check_updates).pack(anchor="w")
+
+    def _folder_list(self, body):
+        """検索フォルダーの一覧（1 行に 1 つ。✕ で外す）と「フォルダーを追加」ボタン。"""
+        app, ui = self.app, self.ui
+        T, px = ui.T, ui.px
+        dirs = list(app.settings.search_dirs)
+        self.folder_remove_buttons = []  # フォルダーを外すボタン（一覧の順）
+        box = tk.Frame(body, bg=T["BG"])
+        box.pack(fill="x")
+        for folder in dirs:
+            row = tk.Frame(box, bg=T["BG"])
+            row.pack(fill="x", pady=(0, px(6)))
+            missing = not os.path.isdir(folder)
+            if len(dirs) > 1:  # 最後の 1 つは外せない
+                remove = ui.make_icon_button(row, "✕", lambda f=folder: app.remove_search_dir(f))
+                remove.pack(side="right", padx=(px(10), 0))
+                self.folder_remove_buttons.append(remove)
+                app.tooltip.attach(remove, lambda: ui.t("folder_remove"))
+            text = folder + ("  " + ui.t("folder_not_found") if missing else "")
+            # 入力欄と同じ角丸の枠（見つからないフォルダーは赤い枠と文字）
+            card = RoundCard(row, ui, fill=T["FIELD"], radius=14, pad=8, bw=1,
+                             outline=T["DANGER"] if missing else T["BORDER"], outer=T["BG"])
+            card.pack(side="left", fill="x", expand=True)
+            tk.Label(card.inner, text=text, bg=T["FIELD"],
+                     fg=T["DANGER"] if missing else T["TEXT"], font=ui.font(10, False),
+                     anchor="w", justify="left", padx=px(4), pady=px(1),
+                     wraplength=max(px(120), self._content_w - px(130))).pack(fill="x")
+
+        def add_folder():
+            folder = filedialog.askdirectory(parent=self.root, title=ui.t("dlg_select_folder"))
+            if folder:
+                app.add_search_dir(folder)
+
+        ui.make_button(body, ui.t("folder_add"), add_folder, kind="secondary",
+                       size=10, padx=18, pady=10).pack(anchor="w", pady=(px(2), 0))
+
+    def refresh_general(self):
+        """検索フォルダーが変わったとき、開いている「一般」タブを作り直す。"""
+        if self.win is not None and self.tab == "general":
+            self.run_commits()
+            self._refresh()
 
     # ---- 解像度タブ ----------------------------------------------------------
     def _tab_resolution(self, body):
@@ -548,13 +584,19 @@ class SettingsPanel:
         self._heading(body, ui.t("theme_title"), ui.t("theme_hint"))
         grid = tk.Frame(body, bg=T["BG"])
         grid.pack(anchor="w")
-        cols = max(2, min(4, self._content_w // px(176)))  # パネルの幅に収まる列数
-        for index, theme_id in enumerate(THEME_ORDER):
-            swatch = self._theme_swatch(grid, theme_id)
-            swatch.grid(row=index // cols, column=index % cols, padx=(0, px(12)),
-                        pady=(0, px(12)), sticky="nw")
+        # 上の段にライトテーマ、下の段にダークテーマを並べる。1 段に 4 つ並ぶよう、
+        # 見本の幅をパネルの幅に合わせる（枠の余白 8×2 と線、カードの間の 12 を除いた幅）
+        groups = [[t for t in THEME_ORDER if is_light_theme(t) == light] for light in (True, False)]
+        cols = max(len(g) for g in groups)
+        per_card = (self._content_w - cols * px(12)) // cols
+        preview_w = max(px(80), min(px(138), per_card - px(16) - 2 * px(3)))
+        for row, group in enumerate(groups):
+            for col, theme_id in enumerate(group):
+                swatch = self._theme_swatch(grid, theme_id, preview_w)
+                swatch.grid(row=row, column=col, padx=(0, px(12)), pady=(0, px(12)),
+                            sticky="nw")
 
-    def _theme_swatch(self, parent, theme_id):
+    def _theme_swatch(self, parent, theme_id, preview_w=None):
         app, ui = self.app, self.ui
         T, px = ui.T, ui.px
         th = THEMES[theme_id]
@@ -563,7 +605,8 @@ class SettingsPanel:
                          outline=T["ACCENT"] if selected else T["BORDER"],
                          radius=16, pad=8, bw=3 if selected else 1)
         inner = card.inner
-        pw, ph = px(138), px(56)
+        pw = preview_w or px(138)
+        ph = pw * 56 // 138  # 見本の縦横比は 138:56 のまま
         cv = tk.Canvas(inner, width=pw, height=ph, bg=T["PANEL"], highlightthickness=0,
                        bd=0, cursor="hand2")
         cv.pack()
@@ -578,8 +621,10 @@ class SettingsPanel:
                                 outline=th["BORDER"])
             cv.create_rectangle(x0 + px(3), ph - m - px(9), x0 + cw - px(3), ph - m - px(3),
                                 fill=th["ACCENT"], outline="")
+        # 見本が狭いときは、名前を折り返してカードの幅を見本に合わせる
         tk.Label(inner, text=ui.t("theme_" + theme_id), bg=T["PANEL"], fg=T["TEXT"],
-                 font=ui.font(9, True), pady=px(5), cursor="hand2").pack(fill="x")
+                 font=ui.font(9, True), pady=px(5), cursor="hand2", wraplength=pw,
+                 justify="center").pack(fill="x")
         widgets = list(iter_widgets(card))
         for widget in widgets:
             widget.bind("<Button-1>", lambda _e, tid=theme_id: app.set_theme(tid), add="+")

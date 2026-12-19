@@ -24,7 +24,7 @@ OUT = os.path.join(ROOT, "docs", "images")
 # 画像の組: 名前 → (保存先, 言語)。言語が None なら SHOTS の言語のまま撮る
 SETS = {
     "ja": (OUT, None),                        # README.md 用
-    "en": (os.path.join(OUT, "en"), "en"),    # README.en.md 用（すべて英語表示）
+    "en": (os.path.join(OUT, "en"), "en"),    # README の English の部分で使う（すべて英語表示）
 }
 sys.path.insert(0, ROOT)
 

@@ -5,7 +5,7 @@
 
     set VRCWL_TEST_MONITOR=2        （コマンドプロンプト）
     $env:VRCWL_TEST_MONITOR = "2"   （PowerShell）
-    python tests/full_check.py
+    python tests/run.py --all
 
 座標は Tk と同じもの（同じプロセスの DPI の扱い）で調べるので、Tk() を作った後に呼ぶこと。
 """

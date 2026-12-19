@@ -108,5 +108,23 @@ class BackgroundTest(unittest.TestCase):
         self.assertEqual(self.run_check(None), ([], [False]))
 
 
+class CooldownTest(unittest.TestCase):
+    """「今すぐ確認」の待ち時間（画面は作らず、計算だけ確かめる）。"""
+
+    def wait(self, last, now):
+        from types import SimpleNamespace
+        from vrcwl.app import VRChatWorldLoader
+        return VRChatWorldLoader.update_check_wait(SimpleNamespace(last_update_check=last), now=now)
+
+    def test_wait(self):
+        from vrcwl.constants import UPDATE_CHECK_COOLDOWN as cd
+        self.assertEqual(self.wait(None, 100.0), 0)        # まだ確かめていない
+        self.assertEqual(self.wait(100.0, 100.0), cd)      # 確かめた直後
+        self.assertEqual(self.wait(100.0, 100.5), cd)      # 秒は切り上げ
+        self.assertEqual(self.wait(100.0, 100.0 + cd - 0.5), 1)
+        self.assertEqual(self.wait(100.0, 100.0 + cd), 0)
+        self.assertEqual(self.wait(100.0, 100.0 + cd + 30), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,13 +3,14 @@
 import os
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox
 
 from . import selfupdate
 from .constants import (APP_NAME, APP_USER_MODEL_ID, APP_VERSION, IMAGE_EXTENSIONS, SORT_KEYS,
-                        UI_SIZES, VIEW_LEVELS)
+                        UI_SIZES, UPDATE_CHECK_COOLDOWN, VIEW_LEVELS)
 from .i18n import Translator
 from .icons import ICON_B64
 from .imaging import Image
@@ -73,6 +74,7 @@ class VRChatWorldLoader:
         self.update_phase = None   # 更新の確認・ダウンロードの状態（update_text を参照）
         self.update_error = ""
         self.update_progress = 0
+        self.last_update_check = None  # 最後に GitHub へ確かめた時刻（time.monotonic）
         self.update_label = None
         self._notice = False       # 移動の引き継ぎなどのお知らせを出している
         self._scroll_to_top = False  # 次の表示で一番上へ戻す（検索の文字を変えたとき）
@@ -362,13 +364,25 @@ class VRChatWorldLoader:
         if manual:
             if self.update_phase in ("checking", "downloading"):
                 return  # 確かめている途中・ダウンロード中は、もう一度は始めない
+            wait = self.update_check_wait()
+            if wait > 0:  # 続けて押されたときは問い合わせず、待つ時間を知らせる
+                self.settings_panel.set_update_text(self.t("update_wait", seconds=wait))
+                return
             self.update_phase = "checking"
             self._refresh_update_ui(rebuild=False)  # 文字だけ変える（ボタンは消さない）
 
             def on_done(ok):
                 self.update_phase = "latest" if ok else "check_failed"
                 self._refresh_update_ui(rebuild=False)
+        self.last_update_check = time.monotonic()
         check_in_background(self._on_update_found, lambda fn: self.root.after(0, fn), on_done)
+
+    def update_check_wait(self, now=None):
+        """「今すぐ確認」をあと何秒待てば押せるか（0 なら今すぐ確かめられる）。"""
+        if self.last_update_check is None:
+            return 0
+        now = time.monotonic() if now is None else now
+        return max(0, int(-(-(UPDATE_CHECK_COOLDOWN - (now - self.last_update_check)) // 1)))
 
     def _on_update_found(self, release, url=None):
         if url is not None:  # (バージョン, URL) でも受け取る

@@ -67,6 +67,13 @@ check("「今すぐ確認」を押しても、ボタンは出たまま・文字�
       and panel.update_label.cget("text") == app.t("update_checking") and checks == [1])
 panel.check_button._cmd()
 check("確かめている間にもう一度押しても、二重には確かめない", checks == [1])
+app.update_phase = "latest"  # 確かめ終わったことにする
+panel.check_button._cmd()
+check("確かめたすぐあとは待ち時間を知らせ、問い合わせない", checks == [1]
+      and panel.update_label.cget("text").startswith(app.t("update_wait", seconds=60)[:4]))
+app.last_update_check -= 61  # 待ち時間を過ぎたことにする
+panel.check_button._cmd()
+check("待ち時間を過ぎれば、また確かめる", checks == [1, 1])
 panel.close()
 pump(200)
 app.update_info = None

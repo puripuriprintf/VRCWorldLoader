@@ -12,6 +12,9 @@ VRC_SEARCH_HOME = "https://search.vrcwwt.com/"
 VRC_SEARCH_USER_AGENT = "VRCWorldLoader/1.0 (+mailto:wagyupu@pngk.uk)"
 GITHUB_RELEASES_URL = "https://github.com/puripuriprintf/VRCWorldLoader/releases"
 GITHUB_LATEST_API = "https://api.github.com/repos/puripuriprintf/VRCWorldLoader/releases/latest"
+# 「今すぐ確認」の待ち時間（秒）。前に確かめてからこの間は GitHub に問い合わせない
+# （ログインしない問い合わせは 1 時間に 60 回まで。連打で弾かれないように）
+UPDATE_CHECK_COOLDOWN = 60
 API_MIN_INTERVAL = 12.5  # VRC Search API: max 5 requests/minute
 API_MISS_RETRY_SECONDS = 7 * 24 * 60 * 60  # 見つからなかったワールドは 7 日間探し直さない
 CUSTOM_THUMB_MAX = 640  # 設定したサムネイルの保存幅（高さは 16:9 で 360）

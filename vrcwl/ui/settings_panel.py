@@ -35,7 +35,8 @@ class SettingsPanel:
         self.folder_remove_buttons = []
         self.update_button = None    # 「更新して再起動」などのボタン（一般タブ。新しい版があるときだけ）
         self.check_button = None     # 「今すぐ確認」のボタン（いつも出す）
-        self.update_label = None
+        self.update_label = None     # 確かめた結果など（今のバージョンの下）
+        self.version_label = None    # 今のバージョン（いつも出す）
 
     # ---- 開く / 閉じる ------------------------------------------------------
     @property
@@ -376,11 +377,19 @@ class SettingsPanel:
                                            lambda: app.check_for_updates(manual=True),
                                            kind="secondary", size=10, padx=18, pady=10)
         self.check_button.pack(side="left", padx=(0, px(12)))
-        self.update_label = tk.Label(row, text=app.update_text(), bg=T["BG"],
-                                     fg=T["DANGER"] if phase == "error" else T["TEXT"],
+        texts = tk.Frame(row, bg=T["BG"])
+        texts.pack(side="left", fill="x", expand=True)
+        wrap = max(px(120), self._content_w - px(260))
+        # 今のバージョンはいつも出す。その下に、確かめた結果やダウンロードの進み具合
+        self.version_label = tk.Label(texts, text=app.update_version_text(), bg=T["BG"], fg=T["TEXT"],
+                                      font=ui.font(9, False), justify="left", anchor="w",
+                                      wraplength=wrap)
+        self.version_label.pack(fill="x")
+        self.update_label = tk.Label(texts, text=app.update_text(), bg=T["BG"],
+                                     fg=T["DANGER"] if phase == "error" else T["MUTED"],
                                      font=ui.font(9, False), justify="left", anchor="w",
-                                     wraplength=max(px(120), self._content_w - px(260)))
-        self.update_label.pack(side="left", fill="x", expand=True)
+                                     wraplength=wrap)
+        self.update_label.pack(fill="x")
 
     def set_update_text(self, text, error=False):
         """確かめている間・ダウンロードの進み具合など、文字だけ変える（パネルは作り直さない）。"""
@@ -388,7 +397,7 @@ class SettingsPanel:
         if self.win is None or label is None:
             return
         try:
-            label.configure(text=text, fg=self.ui.T["DANGER"] if error else self.ui.T["TEXT"])
+            label.configure(text=text, fg=self.ui.T["DANGER"] if error else self.ui.T["MUTED"])
         except tk.TclError:
             pass
 

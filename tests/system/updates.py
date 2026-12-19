@@ -40,6 +40,8 @@ panel.refresh_general()
 pump(400)
 check("更新できるときは「更新して再起動」と「今すぐ確認」", panel.update_button._text == app.t("update_install", version="9.9.9")
       and panel.check_button.winfo_ismapped())
+check("新しい版があるときも、今のバージョンを出す",
+      panel.version_label.cget("text") == app.t("update_current", version=appmod.APP_VERSION))
 env.shot("update_button")
 panel.close()
 pump(200)
@@ -58,9 +60,11 @@ panel.open()
 pump(400)
 check("新しい版が無ければ「今すぐ確認」だけと今のバージョン", panel.update_button is None
       and panel.check_button._text == app.t("update_check_now")
-      and panel.update_label.cget("text") == app.t("update_latest", version=appmod.APP_VERSION))
+      and panel.version_label.cget("text") == app.t("update_current", version=appmod.APP_VERSION)
+      and panel.update_label.cget("text") == app.t("update_latest"))
 checks = []
 appmod.check_in_background = lambda *a, **k: checks.append(1)
+check("起動したときの自動の確認は、待ち時間に数えない", app.update_check_wait() == 0)
 panel.check_button._cmd()
 pump(200)
 check("「今すぐ確認」を押しても、ボタンは出たまま・文字は確認中に", panel.check_button.winfo_ismapped()
@@ -69,7 +73,7 @@ panel.check_button._cmd()
 check("確かめている間にもう一度押しても、二重には確かめない", checks == [1])
 app.update_phase = "latest"  # 確かめ終わったことにする
 panel.check_button._cmd()
-check("確かめたすぐあとは待ち時間を知らせ、問い合わせない", checks == [1]
+check("2 度目に押すと待ち時間を知らせ、問い合わせない", checks == [1]
       and panel.update_label.cget("text").startswith(app.t("update_wait", seconds=60)[:4]))
 app.last_update_check -= 61  # 待ち時間を過ぎたことにする
 panel.check_button._cmd()

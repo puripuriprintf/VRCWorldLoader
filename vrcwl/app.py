@@ -74,7 +74,7 @@ class VRChatWorldLoader:
         self.update_phase = None   # 更新の確認・ダウンロードの状態（update_text を参照）
         self.update_error = ""
         self.update_progress = 0
-        self.last_update_check = None  # 最後に GitHub へ確かめた時刻（time.monotonic）
+        self.last_update_check = None  # 最後に「今すぐ確認」で確かめた時刻（time.monotonic）
         self.update_label = None
         self._notice = False       # 移動の引き継ぎなどのお知らせを出している
         self._scroll_to_top = False  # 次の表示で一番上へ戻す（検索の文字を変えたとき）
@@ -365,20 +365,21 @@ class VRChatWorldLoader:
             if self.update_phase in ("checking", "downloading"):
                 return  # 確かめている途中・ダウンロード中は、もう一度は始めない
             wait = self.update_check_wait()
-            if wait > 0:  # 続けて押されたときは問い合わせず、待つ時間を知らせる
+            if wait > 0:  # 続けて押されたとき（2 度目から）は問い合わせず、待つ時間を知らせる
                 self.settings_panel.set_update_text(self.t("update_wait", seconds=wait))
                 return
+            self.last_update_check = time.monotonic()  # 起動したときの自動の確認は数えない
             self.update_phase = "checking"
             self._refresh_update_ui(rebuild=False)  # 文字だけ変える（ボタンは消さない）
 
             def on_done(ok):
                 self.update_phase = "latest" if ok else "check_failed"
                 self._refresh_update_ui(rebuild=False)
-        self.last_update_check = time.monotonic()
         check_in_background(self._on_update_found, lambda fn: self.root.after(0, fn), on_done)
 
     def update_check_wait(self, now=None):
-        """「今すぐ確認」をあと何秒待てば押せるか（0 なら今すぐ確かめられる）。"""
+        """「今すぐ確認」をあと何秒待てば押せるか（0 なら今すぐ確かめられる）。
+        数えるのは「今すぐ確認」で確かめたときだけなので、1 度目はいつも確かめる。"""
         if self.last_update_check is None:
             return 0
         now = time.monotonic() if now is None else now
@@ -422,8 +423,12 @@ class VRChatWorldLoader:
         """見つかった新しい版に、このアプリだけで更新できるか（配布した EXE / ZIP で、書き込める場所）。"""
         return selfupdate.updatable_asset(self.update_info) is not None
 
+    def update_version_text(self):
+        """設定パネルの「更新のお知らせ」にいつも出す、今のバージョン。"""
+        return self.t("update_current", version=APP_VERSION)
+
     def update_text(self):
-        """設定パネルの「更新のお知らせ」に出す今の状態。"""
+        """設定パネルの「更新のお知らせ」に、今のバージョンの下に出す状態（何も無ければ空）。"""
         phase, info = self.update_phase, self.update_info
         if phase == "downloading":
             return self.t("update_downloading", version=info.version, percent=self.update_progress)
@@ -437,10 +442,10 @@ class VRChatWorldLoader:
         if phase == "checking":
             return self.t("update_checking")
         if phase == "latest":
-            return self.t("update_latest", version=APP_VERSION)
+            return self.t("update_latest")
         if phase == "check_failed":
             return self.t("update_check_failed")
-        return self.t("update_current", version=APP_VERSION)
+        return ""
 
     def _refresh_update_ui(self, rebuild=True):
         """設定パネルの「更新のお知らせ」を今の状態に合わせる（ダウンロードの途中は文字だけ）。"""

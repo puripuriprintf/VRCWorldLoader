@@ -33,6 +33,9 @@ class SettingsPanel:
         self._measured_w = 1
         self._content_w = 1        # 中身の基準の幅（説明文の折り返しなど）
         self.folder_remove_buttons = []
+        self.update_button = None    # 「更新して再起動」などのボタン（一般タブ。新しい版があるときだけ）
+        self.check_button = None     # 「今すぐ確認」のボタン（いつも出す）
+        self.update_label = None
 
     # ---- 開く / 閉じる ------------------------------------------------------
     @property
@@ -348,6 +351,46 @@ class SettingsPanel:
 
         self._heading(body, ui.t("updates_title"), ui.t("updates_hint"))
         ui.make_toggle(body, settings.check_updates, set_check_updates).pack(anchor="w")
+        self._update_row(body)
+
+    def _update_row(self, body):
+        """今のバージョン・新しい版の有無と、「更新して再起動」「今すぐ確認」のボタン。"""
+        app, ui = self.app, self.ui
+        T, px = ui.T, ui.px
+        row = tk.Frame(body, bg=T["BG"])
+        row.pack(fill="x", pady=(px(10), 0))
+        info, phase = app.update_info, app.update_phase
+        self.update_button = None
+        if info is not None:  # 新しい版があるときだけ（ダウンロード中に押しても二重には始めない）
+            if app.can_self_update():
+                self.update_button = ui.make_button(
+                    row, ui.t("update_install", version=info.version), app.start_self_update,
+                    size=10, padx=18, pady=10)
+            else:
+                self.update_button = ui.make_button(
+                    row, ui.t("update_open_page"), app.open_update_page, kind="secondary",
+                    size=10, padx=18, pady=10)
+            self.update_button.pack(side="left", padx=(0, px(10)))
+        # 「今すぐ確認」はいつも出しておく（確かめている間に押しても二重には確かめない）
+        self.check_button = ui.make_button(row, ui.t("update_check_now"),
+                                           lambda: app.check_for_updates(manual=True),
+                                           kind="secondary", size=10, padx=18, pady=10)
+        self.check_button.pack(side="left", padx=(0, px(12)))
+        self.update_label = tk.Label(row, text=app.update_text(), bg=T["BG"],
+                                     fg=T["DANGER"] if phase == "error" else T["TEXT"],
+                                     font=ui.font(9, False), justify="left", anchor="w",
+                                     wraplength=max(px(120), self._content_w - px(260)))
+        self.update_label.pack(side="left", fill="x", expand=True)
+
+    def set_update_text(self, text, error=False):
+        """確かめている間・ダウンロードの進み具合など、文字だけ変える（パネルは作り直さない）。"""
+        label = self.update_label
+        if self.win is None or label is None:
+            return
+        try:
+            label.configure(text=text, fg=self.ui.T["DANGER"] if error else self.ui.T["TEXT"])
+        except tk.TclError:
+            pass
 
     def _folder_list(self, body):
         """検索フォルダーの一覧（1 行に 1 つ。✕ で外す）と「フォルダーを追加」ボタン。"""

@@ -20,7 +20,7 @@ A Windows app that lists the VRChat world files (`.vrcw`) on your PC and opens t
 - Launch in VR or desktop mode, with profile 0 to 5
 - Resolution, fullscreen, monitor and window position at launch (written to the registry just before VRChat starts)
 - Extra launch arguments, 8 themes, UI size, and display language (English, 日本語, 한국어)
-- Update notifications: when a new version is out, a notice appears at the bottom right when the app starts. Click it to open the download page. You can turn this off in the settings
+- Update notifications and automatic updates: when a new version is out, a notice appears at the bottom right when the app starts. Click it to open the settings, then choose "Update and restart" to download the new version and replace the app (for the released EXE and ZIP; the download is checked against GitHub's hash). You can turn the notice off in the settings
 
 ### Keyboard shortcuts
 
@@ -151,6 +151,7 @@ The settings file format changed in 1.2.0. Settings from 1.1.0 or earlier are co
 | `vrcwl/settings.py` | Loading and saving settings, including converting the old format |
 | `vrcwl/records.py` | Per-world records (favorites, memos, last launched) and tracking moved or renamed files |
 | `vrcwl/updates.py` | Update notifications (checks the latest release on GitHub) |
+| `vrcwl/selfupdate.py` | Automatic updates (download, check, replace and restart) |
 | `vrcwl/paths.py` | Decides where data is stored |
 | `vrcwl/library.py` | Finding and sorting world files |
 | `vrcwl/thumbnails.py` | Finding and caching thumbnails |

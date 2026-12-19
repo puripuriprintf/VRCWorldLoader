@@ -50,6 +50,29 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(self.fetch_with({"tag_name": "v2.0.0", "html_url": url}), ("2.0.0", url))
         self.assertIn("VRCWorldLoader/", self.request.get_header("User-agent"))
 
+    def test_release_with_assets(self):
+        base = GITHUB_RELEASES_URL + "/download/v2.0.0/"
+        sha = "ab" * 32
+        with mock.patch.object(updates.urllib.request, "urlopen", lambda req, timeout=None: fake_response({
+                "tag_name": "v2.0.0", "html_url": GITHUB_RELEASES_URL + "/tag/v2.0.0", "assets": [
+                    {"name": "VRCWorldLoader-2.0.0.exe", "browser_download_url": base + "a.exe",
+                     "size": 10, "digest": "sha256:" + sha.upper()},
+                    {"name": "VRCWorldLoader-2.0.0.zip", "browser_download_url": base + "a.zip", "size": 5},
+                    {"name": "evil.exe", "browser_download_url": "https://example.com/evil.exe", "size": 5},
+                    {"name": "zero.exe", "browser_download_url": base + "zero.exe", "size": 0},
+                    "junk"]})):
+            release = updates.fetch_release()
+        self.assertEqual(release.version, "2.0.0")
+        self.assertEqual(sorted(release.assets), ["VRCWorldLoader-2.0.0.exe", "VRCWorldLoader-2.0.0.zip"])
+        self.assertEqual(release.assets["VRCWorldLoader-2.0.0.exe"].sha256, sha)  # 小文字にそろえる
+        self.assertIsNone(release.assets["VRCWorldLoader-2.0.0.zip"].sha256)  # ハッシュが無い
+
+    def test_no_assets(self):
+        url = GITHUB_RELEASES_URL + "/tag/v2.0.0"
+        with mock.patch.object(updates.urllib.request, "urlopen",
+                               lambda req, timeout=None: fake_response({"tag_name": "v2.0.0", "html_url": url})):
+            self.assertEqual(updates.fetch_release().assets, {})
+
     def test_foreign_url_is_not_used(self):
         got = self.fetch_with({"tag_name": "v2.0.0", "html_url": "https://example.com/x"})
         self.assertEqual(got, ("2.0.0", GITHUB_RELEASES_URL + "/latest"))
@@ -68,19 +91,21 @@ class FetchTest(unittest.TestCase):
 
 class BackgroundTest(unittest.TestCase):
     def run_check(self, latest):
-        got, done = [], threading.Event()
-        with mock.patch.object(updates, "fetch_latest", lambda: latest):
-            thread = updates.check_in_background(lambda v, u: got.append((v, u)),
-                                                 lambda fn: (fn(), done.set()))
+        got, done = [], []
+        with mock.patch.object(updates, "fetch_release", lambda: latest):
+            thread = updates.check_in_background(lambda r: got.append(r.version), lambda fn: fn(),
+                                                 on_done=done.append)
             thread.join(5)
-        return got
+        return got, done
 
     def test_newer_is_reported(self):
-        self.assertEqual(self.run_check(("99.0.0", "u")), [("99.0.0", "u")])
+        self.assertEqual(self.run_check(updates.Release("99.0.0", "u", {})), (["99.0.0"], []))
 
-    def test_same_or_none_is_quiet(self):
-        self.assertEqual(self.run_check((updates.APP_VERSION, "u")), [])
-        self.assertEqual(self.run_check(None), [])
+    def test_same_is_quiet_but_done(self):
+        self.assertEqual(self.run_check(updates.Release(updates.APP_VERSION, "u", {})), ([], [True]))
+
+    def test_failure_is_reported_to_done(self):
+        self.assertEqual(self.run_check(None), ([], [False]))
 
 
 if __name__ == "__main__":

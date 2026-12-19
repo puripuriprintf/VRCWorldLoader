@@ -57,9 +57,9 @@ FEATURES = {
     "dragdrop": ("ドラッグ＆ドロップ",
                  ["vrcwl/ui/dragdrop.py"],
                  ["dragdrop.py"], ["integration/test_dragdrop.py"]),
-    "updates": ("更新のお知らせ",
-                ["vrcwl/updates.py"],
-                ["updates.py"], ["unit/test_updates.py"]),
+    "updates": ("更新のお知らせと自動更新",
+                ["vrcwl/updates.py", "vrcwl/selfupdate.py"],
+                ["updates.py"], ["unit/test_updates.py", "integration/test_selfupdate.py"]),
 }
 
 # どの機能にも関わる共通の部分。変わったら、まず起動と表示を回し、まとめて確かめるときは --all

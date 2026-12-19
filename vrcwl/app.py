@@ -2,11 +2,13 @@
 
 import os
 import sys
+import threading
 import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox
 
-from .constants import (APP_NAME, APP_USER_MODEL_ID, IMAGE_EXTENSIONS, SORT_KEYS,
+from . import selfupdate
+from .constants import (APP_NAME, APP_USER_MODEL_ID, APP_VERSION, IMAGE_EXTENSIONS, SORT_KEYS,
                         UI_SIZES, VIEW_LEVELS)
 from .i18n import Translator
 from .icons import ICON_B64
@@ -25,7 +27,7 @@ from .ui.settings_panel import SettingsPanel
 from .ui.tooltip import Tooltip
 from .ui.widgets import RoundCard, RoundField
 from .ui.world_views import WorldGallery, WorldTable
-from .updates import RELEASE_PAGE_PREFIX, check_in_background
+from .updates import RELEASE_PAGE_PREFIX, Release, check_in_background
 from .utils import fav_key, reveal_in_explorer, search_terms, world_matches, world_stem
 from .vrchat import VRChatLauncher, apply_resolution_to_registry, is_vrchat_running
 
@@ -33,8 +35,9 @@ from .vrchat import VRChatLauncher, apply_resolution_to_registry, is_vrchat_runn
 class VRChatWorldLoader:
     """アプリ本体。設定・ワールド一覧・サムネイル・画面の各部品をまとめて動かす。"""
 
-    def __init__(self, root, paths=None, check_updates=None):
-        """check_updates=False で更新の確認をしない（テスト用。None なら設定に従う）。"""
+    def __init__(self, root, paths=None, check_updates=None, launch_state=None):
+        """check_updates=False で更新の確認をしない（テスト用。None なら設定に従う）。
+        launch_state：自動更新のあとの起動なら "updated"、失敗したあとなら "failed"。"""
         self.root = root
         self.root.title(APP_NAME)
         self.root.minsize(900, 560)
@@ -66,7 +69,10 @@ class VRChatWorldLoader:
         self.selected = None       # 選択中のワールド（クリック・キーボードで選ぶ）
         self.visible_items = []    # いま並んでいるワールド（検索で絞り込んだ後）
         self.search_entry = None
-        self.update_info = None    # 新しいバージョンがあれば (バージョン, ページの URL)
+        self.update_info = None    # 新しいバージョンがあれば Release（updates.py）
+        self.update_phase = None   # 更新の確認・ダウンロードの状態（update_text を参照）
+        self.update_error = ""
+        self.update_progress = 0
         self.update_label = None
         self._notice = False       # 移動の引き継ぎなどのお知らせを出している
         self._scroll_to_top = False  # 次の表示で一番上へ戻す（検索の文字を変えたとき）
@@ -86,6 +92,10 @@ class VRChatWorldLoader:
         self.scan_worlds(notices=notices)
         if self.paths.fallback:
             self._set_status(self.t("status_fallback"))
+        if launch_state == "updated":
+            self._set_status(self.t("status_updated", version=APP_VERSION))
+        elif launch_state == "failed":
+            self._set_status(self.t("status_update_failed"))
         self.drop_overlay = None   # ドラッグ中に出す「ここにドロップ」の表示
         self.file_drop = enable_file_drop(self.root, lambda p: self.handle_drop(p),
                                           lambda p: self.show_drop_hint(p))
@@ -116,13 +126,16 @@ class VRChatWorldLoader:
 
     def _on_close(self):
         self.settings_panel.run_commits()
+        self._remember_window_size()
+        self.save_settings()
+        self.root.destroy()
+
+    def _remember_window_size(self):
         try:
             if self.root.state() == "normal":
                 self.settings.window_size = f"{self.root.winfo_width()}x{self.root.winfo_height()}"
         except tk.TclError:
             pass
-        self.save_settings()
-        self.root.destroy()
 
     def _set_status(self, text):
         self.status_text = text
@@ -290,10 +303,10 @@ class VRChatWorldLoader:
         status_row.pack(fill="x", pady=(px(6), 0))
         tk.Label(status_row, text=self.t("credit"), bg=T["PANEL"], fg=T["MUTED"],
                  font=ui.font(8, False)).pack(side="right", padx=(px(12), px(6)))
-        # 新しいバージョンのお知らせ（クリックでダウンロードのページを開く）
+        # 新しいバージョンのお知らせ（クリックで設定を開く。更新のボタンは設定の「一般」にある）
         self.update_label = tk.Label(status_row, text="", bg=T["PANEL"], fg=T["ACCENT"],
                                      font=ui.font(9, True), cursor="hand2")
-        self.update_label.bind("<Button-1>", lambda _e: self.open_update_page())
+        self.update_label.bind("<Button-1>", lambda _e: self.open_update_settings())
         self.tooltip.attach(self.update_label, lambda: self.t("update_tip"))
         self._show_update_notice()
         self.status = tk.Label(status_row, text=self.status_text, bg=T["PANEL"],
@@ -341,14 +354,30 @@ class VRChatWorldLoader:
         self.render()
         self.settings_panel.rebuild()
 
-    # ---- 更新のお知らせ --------------------------------------------
-    def check_for_updates(self):
-        """裏で GitHub の最新リリースを確かめる。新しければ画面の下にお知らせを出す。"""
-        check_in_background(self._on_update_found, lambda fn: self.root.after(0, fn))
+    # ---- 更新のお知らせ・自動更新 --------------------------------------
+    def check_for_updates(self, manual=False):
+        """裏で GitHub の最新リリースを確かめる。新しければ画面の下にお知らせを出す。
+        manual（設定の「今すぐ確認」）なら、確かめている間と結果を設定パネルに出す。"""
+        on_done = None
+        if manual:
+            if self.update_phase in ("checking", "downloading"):
+                return  # 確かめている途中・ダウンロード中は、もう一度は始めない
+            self.update_phase = "checking"
+            self._refresh_update_ui(rebuild=False)  # 文字だけ変える（ボタンは消さない）
 
-    def _on_update_found(self, version, url):
-        self.update_info = (version, url)
+            def on_done(ok):
+                self.update_phase = "latest" if ok else "check_failed"
+                self._refresh_update_ui(rebuild=False)
+        check_in_background(self._on_update_found, lambda fn: self.root.after(0, fn), on_done)
+
+    def _on_update_found(self, release, url=None):
+        if url is not None:  # (バージョン, URL) でも受け取る
+            release = Release(release, url, {})
+        had_info = self.update_info is not None
+        self.update_info = release
+        self.update_phase = None
         self._show_update_notice()
+        self._refresh_update_ui(rebuild=not had_info)  # 「更新して再起動」のボタンが増えるときだけ作り直す
 
     def _show_update_notice(self):
         label = self.update_label
@@ -358,14 +387,106 @@ class VRChatWorldLoader:
             if self.update_info is None:
                 label.pack_forget()
             else:
-                label.configure(text="⬆ " + self.t("update_available", version=self.update_info[0]))
+                label.configure(text="⬆ " + self.t("update_available", version=self.update_info.version))
                 label.pack(side="right", padx=(self.ui.px(12), 0))
         except tk.TclError:
             pass
 
     def open_update_page(self):
-        if self.update_info is not None and self.update_info[1].startswith(RELEASE_PAGE_PREFIX):
-            webbrowser.open(self.update_info[1])
+        if self.update_info is not None and self.update_info.url.startswith(RELEASE_PAGE_PREFIX):
+            webbrowser.open(self.update_info.url)
+
+    def open_update_settings(self):
+        """お知らせのクリック：設定の「一般」（更新のボタンがある）を開く。"""
+        panel = self.settings_panel
+        if panel.is_open:
+            panel._set_tab("general")
+        else:
+            panel.open()
+
+    def can_self_update(self):
+        """見つかった新しい版に、このアプリだけで更新できるか（配布した EXE / ZIP で、書き込める場所）。"""
+        return selfupdate.updatable_asset(self.update_info) is not None
+
+    def update_text(self):
+        """設定パネルの「更新のお知らせ」に出す今の状態。"""
+        phase, info = self.update_phase, self.update_info
+        if phase == "downloading":
+            return self.t("update_downloading", version=info.version, percent=self.update_progress)
+        if phase == "error":
+            return self.t("update_failed", reason=self.update_error)
+        if info is not None:
+            text = self.t("update_available", version=info.version)
+            if not self.can_self_update():
+                text += "\n" + self.t("update_manual_hint")
+            return text
+        if phase == "checking":
+            return self.t("update_checking")
+        if phase == "latest":
+            return self.t("update_latest", version=APP_VERSION)
+        if phase == "check_failed":
+            return self.t("update_check_failed")
+        return self.t("update_current", version=APP_VERSION)
+
+    def _refresh_update_ui(self, rebuild=True):
+        """設定パネルの「更新のお知らせ」を今の状態に合わせる（ダウンロードの途中は文字だけ）。"""
+        panel = self.settings_panel
+        if rebuild:
+            panel.refresh_general()
+        else:
+            panel.set_update_text(self.update_text(), error=self.update_phase == "error")
+
+    def start_self_update(self):
+        """新しい版をダウンロードして確かめ、差し替えて起動し直す。できないときはリリースのページを開く。"""
+        if self.update_info is None or self.update_phase == "downloading":
+            return
+        kind = selfupdate.install_kind()
+        asset = selfupdate.updatable_asset(self.update_info, kind)
+        if asset is None:
+            self.open_update_page()
+            return
+        self.update_phase, self.update_progress = "downloading", 0
+        self._refresh_update_ui(rebuild=False)
+        post = lambda fn: self.root.after(0, fn)  # noqa: E731  裏のスレッドから画面のスレッドへ
+
+        def progress(done, total):
+            percent = int(done * 100 / total) if total else 0
+            if percent != self.update_progress:
+                def show(p=percent):
+                    self.update_progress = p
+                    self._refresh_update_ui(rebuild=False)
+                post(show)
+
+        def run():
+            staging = selfupdate.new_staging()
+            try:
+                path = selfupdate.download(asset, staging, progress)
+            except selfupdate.UpdateError as exc:
+                selfupdate.cleanup_later([staging])
+                post(lambda e=exc: self._update_failed(e))
+                return
+            post(lambda: self._finish_self_update(kind, path, staging))
+
+        threading.Thread(target=run, name="self-update", daemon=True).start()
+
+    def _finish_self_update(self, kind, path, staging):
+        """ダウンロードを確かめたあと：設定を保存して差し替えを始め、アプリを閉じる。"""
+        self.settings_panel.run_commits()
+        self._remember_window_size()
+        self.save_settings()
+        try:
+            selfupdate.start_update(kind, path, staging)
+        except (selfupdate.UpdateError, OSError) as exc:
+            selfupdate.cleanup_later([staging])
+            self._update_failed(exc)
+            return
+        self.root.destroy()
+
+    def _update_failed(self, exc):
+        reason = str(exc)
+        key = "update_err_verify" if reason in ("sha256", "size", "zip") else "update_err_download"
+        self.update_phase, self.update_error = "error", self.t(key)
+        self._refresh_update_ui(rebuild=False)
 
     # ---- 検索フォルダー / ドラッグ＆ドロップ ----------------------------
     def add_search_dir(self, folder):
@@ -1006,6 +1127,10 @@ class VRChatWorldLoader:
 
 
 def main():
+    # 自動更新の途中（新しい版がフォルダーを入れ替える）なら、画面は出さずに終わる
+    launch_state = selfupdate.handle_command_line(sys.argv[1:])
+    if launch_state == "applied":
+        return
     # タスクバーにPythonではなく本アプリのアイコンを表示する（Windows）
     if sys.platform == "win32":
         try:
@@ -1014,5 +1139,5 @@ def main():
         except Exception:
             pass
     root = tk.Tk()
-    VRChatWorldLoader(root)
+    VRChatWorldLoader(root, launch_state=launch_state)
     root.mainloop()

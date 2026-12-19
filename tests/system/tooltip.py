@@ -1,5 +1,5 @@
 """メモの吹き出し：カードのどこに乗せても出る・カード内の移動で消えない・クリックで消える・
-13pt 太字・いつもカード（表では行）のすぐ下に出る・画面の下に入りきらないときはカードの上に出る。
+13pt（太字にしない）・いつもカード（表では行）のすぐ下に出る・画面の下に入りきらないときはカードの上に出る。
 
     python tests/system/tooltip.py
 """
@@ -106,7 +106,7 @@ def test_gallery(level_name):
 for level in ("large", "medium", "small", "list"):
     test_gallery(level)
 
-# 吹き出しの見た目（13pt 太字）とスクリーンショット
+# 吹き出しの見た目（13pt・太字にしない）とスクリーンショット
 app._set_view_level(0)
 pump(600)
 parts = card_parts(cards()[1])
@@ -115,7 +115,7 @@ pump(Tooltip.DELAY_MS + 300)
 lab = tip_label()
 f = lab.cget("font") if lab else ""
 actual = tkfont.Font(root=root, font=f).actual() if lab else {}
-check("吹き出しは太字", actual.get("weight") == "bold", actual)
+check("吹き出しは太字にしない", actual.get("weight") == "normal", actual)
 check("吹き出しは 13pt（UI倍率込み）",
       actual.get("size") == max(7, int(round(13 * app.ui.scale))), actual.get("size"))
 win = app.tooltip._win

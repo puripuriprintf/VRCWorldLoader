@@ -125,7 +125,7 @@ class Tooltip:
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.configure(bg=T["BORDER"])
-        tk.Label(win, text=text, bg=T["PANEL"], fg=T["TEXT"], font=ui.font(13, True),
+        tk.Label(win, text=text, bg=T["PANEL"], fg=T["TEXT"], font=ui.font(13, False),
                  justify="left", anchor="w", wraplength=px(480),
                  padx=px(10), pady=px(7)).pack(padx=1, pady=1)
         win.update_idletasks()

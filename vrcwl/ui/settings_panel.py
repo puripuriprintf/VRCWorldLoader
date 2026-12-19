@@ -1,8 +1,7 @@
-"""設定パネル（右上の歯車ボタンで右から出てくるドロワー）。変更は即時に自動保存。"""
+"""設定パネル（右上の歯車ボタンでウィンドウの右側に出るパネル）。変更は即時に自動保存。"""
 
 import os
 import re
-import time
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -30,10 +29,8 @@ class SettingsPanel:
         self.commits = []          # 入力欄の確定処理（閉じる・タブ切替の前にまとめて実行）
         self._canvas = None
         self._fits = True          # 中身がパネルの高さに収まっている（スクロール不要）か
-        self._anim = 0
         self._width = 1
         self._measured_w = 1
-        self._closing = None       # 閉じるアニメーション中の古いパネル
         self._content_w = 1        # 中身の基準の幅（説明文の折り返しなど）
         self.folder_remove_buttons = []
 
@@ -52,12 +49,6 @@ class SettingsPanel:
         if self.win is not None and self.win.winfo_exists():
             return
         self.app.popup.close()
-        if self._closing is not None:  # 閉じるアニメーション中の古いパネルは即座に消す
-            try:
-                self._closing.destroy()
-            except tk.TclError:
-                pass
-            self._closing = None
         win = tk.Frame(self.root, bg=self.ui.T["BORDER"], padx=0, pady=0)
         self.win = win
         self.tab = "general"
@@ -66,7 +57,7 @@ class SettingsPanel:
         self.root.bind("<Escape>", lambda _e: self.close())
         self._measure_width()
         self._build()
-        self._slide(win, opening=True)
+        self._place(win, self._current_width())  # すぐに出す（横から動かすアニメーションはしない）
         try:
             win.grab_set()
         except tk.TclError:
@@ -88,17 +79,10 @@ class SettingsPanel:
                 win.grab_release()
             except tk.TclError:
                 pass
-            self._closing = win
-
-            def done():
-                if self._closing is win:
-                    self._closing = None
-                try:
-                    win.destroy()
-                except tk.TclError:
-                    pass
-
-            self._slide(win, opening=False, on_done=done)
+            try:
+                win.destroy()  # すぐに消す
+            except tk.TclError:
+                pass
 
     def run_commits(self):
         for commit in list(self.commits):
@@ -121,7 +105,7 @@ class SettingsPanel:
             return
         self._measure_width()  # 言語・UIの大きさで幅が変わるので測り直す
         self._build()
-        self._place(self.win, self._current_width(), 1.0)  # 作り直した画面の上へ
+        self._place(self.win, self._current_width())  # 作り直した画面の上へ
 
     def on_mousewheel(self, event):
         """開いている間のホイール。パネルの上でだけスクロールする。"""
@@ -133,7 +117,7 @@ class SettingsPanel:
         if inside and self._canvas is not None and not self._fits:
             self._canvas.yview_scroll(int(-1 * (event.delta / 120)) * 2, "units")
 
-    # ---- 幅・位置・アニメーション --------------------------------------------
+    # ---- 幅・位置 --------------------------------------------
     def _measure_width(self):
         """全タブを一度ずつ組み立てて一番広いタブの幅を測り、パネルの幅として固定する
         （タブを切り替えても幅が変わらないように）。"""
@@ -149,45 +133,10 @@ class SettingsPanel:
         """パネルの幅（全タブで共通。ウィンドウより広くはしない）。"""
         return max(1, min(self._width, self.root.winfo_width()))
 
-    def _place(self, win, width, shown):
-        """shown: 0.0=画面外（右）〜 1.0=完全に表示。"""
-        win.place(in_=self.root, relx=1.0, x=int(round(width * (1.0 - shown))), y=0,
-                  anchor="ne", width=width, relheight=1.0)
+    def _place(self, win, width):
+        """ウィンドウの右端に、高さいっぱいで出す。"""
+        win.place(in_=self.root, relx=1.0, x=0, y=0, anchor="ne", width=width, relheight=1.0)
         win.lift()
-
-    def _slide(self, win, opening, on_done=None):
-        self._anim += 1
-        token = self._anim
-        try:
-            width = self._current_width() if opening else win.winfo_width()
-        except tk.TclError:
-            return
-        duration, start = 0.18, time.perf_counter()
-
-        def step():
-            if opening and token != self._anim:
-                return  # 開いている途中で閉じられた
-            try:
-                if not win.winfo_exists():
-                    return
-            except tk.TclError:
-                return
-            t = min(1.0, (time.perf_counter() - start) / duration)
-            ease = 1 - (1 - t) ** 3  # ease-out
-            self._place(win, width, ease if opening else 1.0 - ease)
-            if not opening:
-                # 閉じるときは、パネルが抜けた所をすぐ描き直す。任せておくと、動いている間は
-                # 下の画面の描き直しが回らず、パネルの残像が何枚も残って見える
-                try:
-                    self.root.update()
-                except tk.TclError:
-                    return
-            if t < 1.0:
-                self.root.after(10, step)
-            elif on_done:
-                on_done()
-
-        step()
 
     def _on_press(self, event):
         """grab中にパネルへ届いたクリック。パネルの外なら閉じる。"""
@@ -329,7 +278,7 @@ class SettingsPanel:
 
         # 中身の作り直し（タブ切替など）で幅が変わったら、表示中のパネルの幅も合わせる
         if win.winfo_ismapped():
-            self._place(win, self._current_width(), 1.0)
+            self._place(win, self._current_width())
 
     def _heading(self, body, title, hint):
         ui = self.ui
